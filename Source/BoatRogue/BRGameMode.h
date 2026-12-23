@@ -43,7 +43,6 @@ public:
 	int32 EnemiesToSpawn = 0;
 	TArray<FBRShopOffer> Offers;
 	int32 RerollCost = 3;
-	int32 SelectedHandIndex = -1;
 	FString ShopMessage;
 
 	int32 CountAliveEnemies() const;
@@ -56,8 +55,9 @@ public:
 	void RestartRun();
 	void BuyOffer(int32 Index);
 	void RerollShop();
-	void ClickHandCard(int32 Index);
-	void SellSelectedCard();
+	void MoveHandCard(int32 From, int32 To);
+	void SellCard(int32 Index);
+	int32 GetSellValue(EBRCardType Card) const; // cards sell for less than they cost
 
 private:
 	void TryStartRun();

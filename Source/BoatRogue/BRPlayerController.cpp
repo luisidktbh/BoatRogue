@@ -37,6 +37,16 @@ void ABRPlayerController::PlayerTick(float DeltaTime)
 		}
 	}
 
+	// Let go of a dragged card
+	if (ABRHUD* Hud = Cast<ABRHUD>(GetHUD()))
+	{
+		float X, Y;
+		if (Hud->IsDraggingCard() && !IsInputKeyDown(EKeys::LeftMouseButton) && GetMousePosition(X, Y))
+		{
+			Hud->HandleRelease(X, Y);
+		}
+	}
+
 	if (GM->Phase == EBRPhase::Shop && (WasInputKeyJustPressed(EKeys::SpaceBar) || WasInputKeyJustPressed(EKeys::Enter)))
 	{
 		GM->StartNextRound();

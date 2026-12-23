@@ -212,10 +212,12 @@ bool ABRBoat::AddCard(EBRCardType Card)
 	return true;
 }
 
-bool ABRBoat::SwapCards(int32 A, int32 B)
+bool ABRBoat::MoveCard(int32 From, int32 To)
 {
-	if (!Hand.IsValidIndex(A) || !Hand.IsValidIndex(B)) return false;
-	Hand.Swap(A, B);
+	if (!Hand.IsValidIndex(From) || !Hand.IsValidIndex(To)) return false;
+	const EBRCardType Card = Hand[From];
+	Hand.RemoveAt(From);
+	Hand.Insert(Card, To); // the cards in between shift over, like Balatro
 	return true;
 }
 

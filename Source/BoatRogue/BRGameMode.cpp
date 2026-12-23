@@ -117,7 +117,6 @@ void ABRGameMode::StartRound(int32 N)
 	Round = N;
 	Phase = EBRPhase::Playing;
 	ShopMessage.Empty();
-	SelectedHandIndex = -1;
 
 	ClearActors();
 	if (ABRBoat* Boat = GetBoat()) Boat->ResetForRound();
@@ -133,7 +132,6 @@ void ABRGameMode::EndRound()
 	Phase = EBRPhase::Shop;
 	for (TActorIterator<ABRProjectile> It(GetWorld()); It; ++It) It->Destroy();
 	RerollCost = 3;
-	SelectedHandIndex = -1;
 	ShopMessage = TEXT("Round cleared! Spend your coins.");
 	BuildOffers();
 }
@@ -341,26 +339,27 @@ void ABRGameMode::RerollShop()
 	ShopMessage = TEXT("Shop rerolled.");
 }
 
-void ABRGameMode::ClickHandCard(int32 Index)
+void ABRGameMode::MoveHandCard(int32 From, int32 To)
 {
 	ABRBoat* Boat = GetBoat();
-	if (Phase != EBRPhase::Shop || !Boat || !Boat->Hand.IsValidIndex(Index)) return;
-
-	if (SelectedHandIndex < 0)               SelectedHandIndex = Index;
-	else if (SelectedHandIndex == Index)     SelectedHandIndex = -1;
-	else { Boat->SwapCards(SelectedHandIndex, Index); SelectedHandIndex = -1; ShopMessage = TEXT("Cards swapped - check the firing preview!"); }
+	if (Phase != EBRPhase::Shop || !Boat || From == To) return;
+	if (Boat->MoveCard(From, To)) ShopMessage = TEXT("Cards reordered - check the firing preview!");
 }
 
-void ABRGameMode::SellSelectedCard()
+int32 ABRGameMode::GetSellValue(EBRCardType Card) const
+{
+	return FMath::Max(1, FBRCardLibrary::Get(Card).Cost / 2); // half price
+}
+
+void ABRGameMode::SellCard(int32 Index)
 {
 	ABRBoat* Boat = GetBoat();
 	if (Phase != EBRPhase::Shop || !Boat) return;
 	EBRCardType Card;
-	if (Boat->RemoveCard(SelectedHandIndex, Card))
+	if (Boat->RemoveCard(Index, Card))
 	{
-		const int32 Refund = FMath::Max(1, FBRCardLibrary::Get(Card).Cost / 2);
+		const int32 Refund = GetSellValue(Card);
 		Coins += Refund;
 		ShopMessage = FString::Printf(TEXT("Sold for %d coins."), Refund);
 	}
-	SelectedHandIndex = -1;
 }

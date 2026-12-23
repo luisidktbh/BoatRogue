@@ -55,7 +55,7 @@ public:
 	static constexpr int32 MaxCards = 5;
 
 	bool AddCard(EBRCardType Card);
-	bool SwapCards(int32 A, int32 B);
+	bool MoveCard(int32 From, int32 To);
 	bool RemoveCard(int32 Index, EBRCardType& OutCard);
 	void ApplyUpgrade(EBRStatUpgrade Upgrade);
 	void ResetForRound();

@@ -11,7 +11,7 @@
 class ABRGameMode;
 class ABRBoat;
 
-enum class EBRHudAction : uint8 { Buy, Reroll, NextRound, SelectHand, Sell, Restart };
+enum class EBRHudAction : uint8 { Buy, Reroll, NextRound, Restart };
 
 struct FBRHudButton
 {
@@ -27,7 +27,9 @@ class ABRHUD : public AHUD
 
 public:
 	virtual void DrawHUD() override;
-	void HandleClick(float X, float Y);
+	void HandleClick(float X, float Y);   // mouse button went down
+	void HandleRelease(float X, float Y); // mouse button came back up
+	bool IsDraggingCard() const { return DragIndex >= 0; }
 
 private:
 	void DrawPlayingHud(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H);
@@ -41,6 +43,16 @@ private:
 	void AddButton(float X, float Y, float W, float H, EBRHudAction Action, int32 Index);
 	void DrawCardFace(float X, float Y, float W, float H, const FBRCardDef& Def, float S,
 	                  bool bSelected, bool bHover, const FString& Footer, const FLinearColor& FooterColor, bool bSold);
+
+	// Which slot would the dragged card land in? Returns its own slot if the mouse is away from the hand.
+	int32 DropSlot(int32 NumCards) const;
+	bool OverSellBar() const;
+
+	// ---- Card dragging ----
+	int32 DragIndex = -1;                   // which card is being held (-1 = none)
+	FVector2D DragOffset = FVector2D::ZeroVector; // where on the card it was grabbed
+	TArray<FVector2D> CardPos;              // where each card is drawn right now (they glide into place)
+	float HandX = 0.f, HandY = 0.f, CardW = 0.f, CardH = 0.f, CardGap = 0.f, SellY = 0.f, SellH = 0.f;
 
 	TArray<FBRHudButton> Buttons;
 	float MouseX = -1.f;
