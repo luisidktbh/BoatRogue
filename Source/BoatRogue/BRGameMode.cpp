@@ -31,6 +31,12 @@ ABRGameMode::ABRGameMode()
 void ABRGameMode::BeginPlay()
 {
 	Super::BeginPlay();
+	if (bRemoveLevelStaticMeshes)
+	{
+		TArray<AActor*> ToRemove;
+		for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It) ToRemove.Add(*It);
+		for (AActor* A : ToRemove) A->Destroy();
+	}
 	SpawnOcean();
 	bBeginPlayDone = true;
 	TryStartRun();

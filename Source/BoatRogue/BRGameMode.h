@@ -30,6 +30,11 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Tuning") float ArenaRadius = 4000.f;
 
+	// The default UE level comes with a solid checkered floor that blocks the boat and hides the ocean.
+	// When true, all Static Mesh actors placed in the level are removed when the game starts.
+	// Untick this once you build your own level.
+	UPROPERTY(EditAnywhere, Category = "Tuning") bool bRemoveLevelStaticMeshes = true;
+
 	// ---- Run state (read by the HUD) ----
 	EBRPhase Phase = EBRPhase::Playing;
 	int32 Round = 0;
