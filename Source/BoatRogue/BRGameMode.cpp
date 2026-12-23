@@ -282,7 +282,7 @@ void ABRGameMode::GenerateWorld()
 				const float Sigma = Stream.FRandRange(150.f, 240.f);
 				for (int32 i = 0; i < Want; ++i)
 				{
-					Candidates.Add({ C + FVector2D(Gauss() * Sigma, Gauss() * Sigma), 0.f, Stream.FRandRange(0.f, 360.f) });
+					Candidates.Add({ C + FVector2D(Gauss() * Sigma, Gauss() * Sigma), 0.f, float(Stream.FRandRange(0.f, 360.f)) });
 				}
 			}
 			else if (Kind == 1) // drift line
@@ -296,7 +296,7 @@ void ABRGameMode::GenerateWorld()
 				{
 					const float t = Stream.FRandRange(-0.5f, 0.5f);
 					const float Side = Gauss() * 80.f + Bow * (1.f - 4.f * t * t);
-					const float Yaw = FMath::RadiansToDegrees(LA) + Stream.FRandRange(-35.f, 35.f); // pieces line up with the current
+					const float Yaw = float(FMath::RadiansToDegrees(LA) + Stream.FRandRange(-35.f, 35.f)); // pieces line up with the current
 					Candidates.Add({ C + Dir * (t * Len) + Across * Side, 0.f, Yaw });
 				}
 			}
@@ -304,14 +304,14 @@ void ABRGameMode::GenerateWorld()
 			{
 				Want = FMath::Min(14, Stream.RandRange(7, 10) + Round / 3);
 				const float Rad = Stream.FRandRange(300.f, 480.f);
-				const float Turn = Stream.RandBool() ? 1.f : -1.f;
+				const float Turn = (Stream.FRand() < 0.5f) ? 1.f : -1.f;
 				for (int32 i = 0; i < Want; ++i)
 				{
 					const float f = (float(i) + 0.5f) / float(Want);
 					const float A = Turn * f * 2.f * PI * 1.4f + Stream.FRandRange(-0.2f, 0.2f);
 					const float RR = Rad * (0.25f + 0.75f * f) + Gauss() * 25.f;
 					Candidates.Add({ C + FVector2D(FMath::Cos(A), FMath::Sin(A)) * RR, 0.f,
-					                 FMath::RadiansToDegrees(A) + 90.f + Stream.FRandRange(-25.f, 25.f) });
+					                 float(FMath::RadiansToDegrees(A) + 90.f + Stream.FRandRange(-25.f, 25.f)) });
 				}
 			}
 
