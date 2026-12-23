@@ -10,6 +10,7 @@
 class ABRBoat;
 class ABREnemy;
 class ABRObstacle;
+class UTexture2D;
 
 UCLASS()
 class ABRGameMode : public AGameModeBase
@@ -28,7 +29,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Classes") TSubclassOf<ABREnemy> EnemyClass;
 	UPROPERTY(EditAnywhere, Category = "Classes") TSubclassOf<ABRObstacle> ObstacleClass;
 
-	UPROPERTY(EditAnywhere, Category = "Tuning") float ArenaRadius = 4000.f;
+	// 2D image of the arrow that points at the closest off-screen enemy. Must point RIGHT.
+	// Leave empty to use the built-in red arrow.
+	UPROPERTY(EditAnywhere, Category = "Custom Models") TObjectPtr<UTexture2D> EnemyArrowImage;
 
 	// The default UE level comes with a solid checkered floor that blocks the boat and hides the ocean.
 	// When true, all Static Mesh actors placed in the level are removed when the game starts.
@@ -47,6 +50,7 @@ public:
 
 	int32 CountAliveEnemies() const;
 	ABRBoat* GetBoat() const;
+	FVector FindOpenWater(float MinDist, float MaxDist) const; // random spot around the player that is not inside an island
 
 	// ---- Actions (called by actors / HUD) ----
 	int32 AwardCoins(int32 Base);
@@ -63,8 +67,13 @@ private:
 	void TryStartRun();
 	void StartRound(int32 N);
 	void EndRound();
-	void GenerateWorld();
-	void SpawnObstacle(EBRObstacleType Type, const FVector2D& Pos, float Size, float YawDeg = -1.f, int32 Seed = 0);
+	// ---- Endless ocean: the sea is made of square chunks, generated around the player as they sail ----
+	struct FChunk { TArray<TWeakObjectPtr<ABRObstacle>> Items; };
+	TMap<FIntPoint, FChunk> Chunks;             // chunks that exist right now
+	TMap<FIntPoint, TSet<int32>> UsedUp;        // trash/mines already destroyed, so they don't come back
+	void StreamWorld(bool bLoadAll);
+	void LoadChunk(const FIntPoint& Coord);
+	ABRObstacle* SpawnObstacle(EBRObstacleType Type, const FVector2D& Pos, float Size, float YawDeg, int32 Seed);
 	void SpawnEnemy();
 	void SpawnOcean();
 	void BuildOffers();

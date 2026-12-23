@@ -2,6 +2,10 @@
 #include "BRHUD.h"
 #include "BRGameMode.h"
 #include "BRBoat.h"
+#include "BREnemy.h"
+#include "Engine/Texture2D.h"
+#include "TextureResource.h"
+#include "EngineUtils.h"
 #include "BRCardLibrary.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -94,7 +98,94 @@ void ABRHUD::DrawHUD()
 	if (GM->Phase == EBRPhase::Shop) DrawShop(GM, Boat, S, W, H);
 	else if (GM->Phase == EBRPhase::GameOver) DrawGameOver(GM, S, W, H);
 
+	if (GM->Phase == EBRPhase::Playing) DrawEnemyArrow(GM, Boat, S, W, H);
 	if (GM->Phase != EBRPhase::GameOver) DrawHeldCard(Boat, S);
+}
+
+// ---------------------------------------------------------------- off-screen enemy arrow
+
+namespace
+{
+	// Makes a 64x64 picture of a red arrow pointing right, with a dark outline
+	UTexture2D* MakeArrowImage()
+	{
+		const int32 N = 64;
+		UTexture2D* Image = UTexture2D::CreateTransient(N, N, PF_B8G8R8A8);
+		if (!Image || !Image->GetPlatformData() || Image->GetPlatformData()->Mips.Num() == 0) return nullptr;
+
+		TArray<FColor> Pixels;
+		Pixels.Init(FColor(200, 20, 20, 0), N * N);
+		auto InArrow = [](float X, float Y, float Grow)
+		{
+			const float V = FMath::Abs(Y - 32.f);
+			const bool bShaft = X > 6.f - Grow && X < 34.f && V < 9.f + Grow;
+			const bool bHead = X > 30.f - Grow && V < (58.f - X) * 0.85f + Grow * 1.3f;
+			return bShaft || bHead;
+		};
+		for (int32 Y = 0; Y < N; ++Y)
+		{
+			for (int32 X = 0; X < N; ++X)
+			{
+				if (InArrow(X + 0.5f, Y + 0.5f, 0.f))      Pixels[Y * N + X] = FColor(235, 30, 30, 255);
+				else if (InArrow(X + 0.5f, Y + 0.5f, 3.f)) Pixels[Y * N + X] = FColor(50, 0, 0, 255);
+			}
+		}
+
+		FTexture2DMipMap& Mip = Image->GetPlatformData()->Mips[0];
+		void* Data = Mip.BulkData.Lock(LOCK_READ_WRITE);
+		FMemory::Memcpy(Data, Pixels.GetData(), Pixels.Num() * sizeof(FColor));
+		Mip.BulkData.Unlock();
+		Image->UpdateResource();
+		return Image;
+	}
+}
+
+void ABRHUD::DrawEnemyArrow(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H)
+{
+	// Closest enemy
+	const FVector Me = Boat->GetActorLocation();
+	const ABREnemy* Closest = nullptr;
+	double Best = TNumericLimits<double>::Max();
+	for (TActorIterator<ABREnemy> It(GetWorld()); It; ++It)
+	{
+		const double D = FVector::DistSquared2D(Me, It->GetActorLocation());
+		if (D < Best) { Best = D; Closest = *It; }
+	}
+	if (!Closest) return;
+
+	// Already visible? Then no arrow. (Z <= 0 means it is behind the camera.)
+	const FVector Target = Closest->GetActorLocation();
+	const FVector OnScreen = Canvas->Project(Target);
+	if (OnScreen.Z > 0.0 && OnScreen.X >= 0.0 && OnScreen.X <= W && OnScreen.Y >= 0.0 && OnScreen.Y <= H) return;
+
+	// Direction on screen, measured with a point just beside the boat so it also works behind the camera
+	const FVector A = Canvas->Project(Me);
+	const FVector B = Canvas->Project(Me + (Target - Me).GetSafeNormal2D() * 150.0);
+	const FVector2D Dir = FVector2D(B.X - A.X, B.Y - A.Y).GetSafeNormal();
+	if (Dir.IsNearlyZero()) return;
+
+	// Walk from the boat in that direction until we reach the edge of the screen
+	const float Margin = 48.f * S;
+	const double StartX = FMath::Clamp<double>(A.X, Margin, W - Margin);
+	const double StartY = FMath::Clamp<double>(A.Y, Margin, H - Margin);
+	double T = 1000000.0;
+	if (Dir.X > 0.0001)  T = FMath::Min(T, (W - Margin - StartX) / Dir.X);
+	if (Dir.X < -0.0001) T = FMath::Min(T, (Margin - StartX) / Dir.X);
+	if (Dir.Y > 0.0001)  T = FMath::Min(T, (H - Margin - StartY) / Dir.Y);
+	if (Dir.Y < -0.0001) T = FMath::Min(T, (Margin - StartY) / Dir.Y);
+
+	UTexture2D* Image = GM->EnemyArrowImage.Get();
+	if (!Image)
+	{
+		if (!DefaultArrow) DefaultArrow = MakeArrowImage();
+		Image = DefaultArrow.Get();
+	}
+	if (!Image) return;
+
+	const float Size = 64.f * S;
+	const float Angle = float(FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X)));
+	DrawTexture(Image, float(StartX + Dir.X * T) - Size * 0.5f, float(StartY + Dir.Y * T) - Size * 0.5f, Size, Size,
+	            0.f, 0.f, 1.f, 1.f, FLinearColor::White, BLEND_Translucent, 1.f, false, Angle, FVector2D(0.5, 0.5));
 }
 
 void ABRHUD::DrawPlayingHud(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H)
@@ -201,6 +292,7 @@ void ABRHUD::DrawShop(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H)
 		if (P.CritChance > 0.f)    Out += FString::Printf(TEXT("  |  Crit %.0f%% (x%.1f)"), P.CritChance * 100.f, P.CritMultiplier);
 		if (P.ExplodeRadius > 0.f) Out += FString::Printf(TEXT("  |  Explosion radius %.0f"), P.ExplodeRadius);
 		if (P.ChainJumps > 0)      Out += FString::Printf(TEXT("  |  Chain lightning x%d"), P.ChainJumps);
+		if (P.ExplosionChainJumps > 0) Out += FString::Printf(TEXT("  |  Blast lightning x%d"), P.ExplosionChainJumps);
 		return Out;
 	};
 	float PY = SY + SH + 18.f * S;

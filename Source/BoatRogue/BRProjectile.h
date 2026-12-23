@@ -34,8 +34,9 @@ private:
 	void HitTarget(AActor* Target);
 	void StartReturn();
 	void DealDamage(AActor* Target, float Amount, bool bCrit);
-	void Explode(const FVector& At, float Dmg, float Radius, AActor* Ignore);
-	void Chain(const FVector& From, AActor* First, float Dmg, int32 Jumps);
+	// Returns the closest thing the blast caught (or Direct if it caught nothing else), and where it was
+	AActor* Explode(const FVector& At, float Dmg, float Radius, AActor* Direct, FVector& OutAt);
+	void Chain(const FVector& From, AActor* First, float Dmg, int32 Jumps, const FColor& Color);
 
 	FBRShotMods Mods;
 	bool bFromPlayer = false;

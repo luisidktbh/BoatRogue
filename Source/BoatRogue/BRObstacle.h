@@ -21,6 +21,7 @@ public:
 
 	bool IsSolid() const { return Type == EBRObstacleType::Island || Type == EBRObstacleType::Wreckage; }
 	EBRObstacleType GetObstacleType() const { return Type; }
+	float GetSize() const { return Size; }
 
 	virtual void Tick(float DeltaSeconds) override;
 	virtual float TakeDamage(float DamageAmount, struct FDamageEvent const& DamageEvent,

@@ -15,13 +15,13 @@ const TArray<FBRCardDef>& FBRCardLibrary::All()
 
 		D = FBRCardDef(); D.Type = EBRCardType::Boomerang; D.Name = TEXT("Boomerang"); D.Cost = 14;
 		D.Color = FLinearColor(0.80f, 0.55f, 0.20f);
-		D.Lines = { TEXT("Shots fly out, then return."), TEXT("Cards LEFT of me fire"), TEXT("on the way OUT."),
-		            TEXT("Cards RIGHT of me fire"), TEXT("on the way BACK.") };
+		D.Lines = { TEXT("Shots fly out, then return."), TEXT("Cards RIGHT of me trigger"), TEXT("TWICE: out AND back."),
+		            TEXT("Cards LEFT of me only"), TEXT("trigger on the way out.") };
 		Cards.Add(D);
 
 		D = FBRCardDef(); D.Type = EBRCardType::Explosive; D.Name = TEXT("Explosive"); D.Cost = 15;
 		D.Color = FLinearColor(0.95f, 0.35f, 0.10f);
-		D.Lines = { TEXT("Shots explode on hit."), TEXT("Blast radius +25% for each"), TEXT("card to my LEFT.") };
+		D.Lines = { TEXT("Shots explode on hit."), TEXT("Radius +25% per card LEFT."), TEXT("Lightning to my RIGHT"), TEXT("arcs again from the blast.") };
 		Cards.Add(D);
 
 		D = FBRCardDef(); D.Type = EBRCardType::ChainLightning; D.Name = TEXT("Chain Lightning"); D.Cost = 16;
@@ -106,10 +106,10 @@ FBRShotMods FBRCardLibrary::BuildShot(const TArray<EBRCardType>& Hand, const FBR
 				break;
 			case EBRCardType::ChainLightning:
 				P.ChainJumps += 2 + Right;
+				if (P.ExplodeRadius > 0.f) P.ExplosionChainJumps += 2 + Right; // an Explosive to my left re-triggers me
 				break;
 			case EBRCardType::Rock:
 				P.Damage *= (Left == 0) ? 3.f : 2.f;
-				RangeMult *= 0.45f;
 				break;
 			case EBRCardType::Banana:
 				P.CritChance += 0.20f;
@@ -121,8 +121,14 @@ FBRShotMods FBRCardLibrary::BuildShot(const TArray<EBRCardType>& Hand, const FBR
 		};
 
 		if (!Mods.bBoomerang)        Apply(Mods.Out);
-		else if (i < BoomerangIndex) Apply(Mods.Out);   // left of boomerang: outbound trip
-		else if (i > BoomerangIndex) Apply(Mods.Back);  // right of boomerang: return trip
+		else if (i < BoomerangIndex) Apply(Mods.Out);   // left of boomerang: triggers once, on the way out
+		else if (i > BoomerangIndex)                    // right of boomerang: triggers on BOTH trips
+		{
+			Apply(Mods.Out);
+			Apply(Mods.Back);
+		}
+
+		if (Hand[i] == EBRCardType::Rock) RangeMult *= 0.45f; // once per card, even when re-triggered
 	}
 
 	Mods.Range = Stats.BaseRange * RangeMult;

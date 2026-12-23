@@ -149,14 +149,6 @@ void ABRBoat::Tick(float DeltaSeconds)
 		SetActorRotation(FMath::RInterpTo(GetActorRotation(), SailVelocity.Rotation(), DeltaSeconds, 5.f));
 	}
 
-	// Stay inside the arena
-	FVector Loc = GetActorLocation();
-	if (Loc.Size2D() > ArenaRadius)
-	{
-		const FVector Clamped = Loc.GetSafeNormal2D() * ArenaRadius;
-		SetActorLocation(FVector(Clamped.X, Clamped.Y, Loc.Z));
-	}
-
 	// ---- Shoot ----
 	// Don't shoot while the mouse is busy with the cards
 	const ABRHUD* Hud = Cast<ABRHUD>(PC->GetHUD());

@@ -29,7 +29,6 @@ public:
 	// ---- Tunable in a Blueprint child (BP_Boat) ----
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Boat") FBRBoatStats Stats;
 	UPROPERTY(EditAnywhere, Category = "Boat") TSubclassOf<ABRProjectile> ProjectileClass;
-	UPROPERTY(EditAnywhere, Category = "Boat") float ArenaRadius = 4000.f;
 	UPROPERTY(EditAnywhere, Category = "Camera") float CameraDistance = 3200.f;
 	UPROPERTY(EditAnywhere, Category = "Camera") float CameraPitch = -55.f;  // -90 = straight down, -45 = more sideways
 

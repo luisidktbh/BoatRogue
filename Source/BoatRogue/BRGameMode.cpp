@@ -1,6 +1,6 @@
 // BRGameMode.cpp
 //
-// Difficulty knobs live in StartRound(), Tick() and SpawnEnemy(). World contents are in GenerateWorld().
+// Difficulty knobs live in StartRound(), Tick() and SpawnEnemy(). World contents are in LoadChunk().
 
 #include "BRGameMode.h"
 #include "BRBoat.h"
@@ -65,7 +65,6 @@ void ABRGameMode::HandleStartingNewPlayer_Implementation(APlayerController* NewP
 		UClass* Class = BoatClass ? BoatClass.Get() : ABRBoat::StaticClass();
 		if (ABRBoat* Boat = GetWorld()->SpawnActor<ABRBoat>(Class, FVector::ZeroVector, FRotator::ZeroRotator, Params))
 		{
-			Boat->ArenaRadius = ArenaRadius;
 			NewPlayer->Possess(Boat);
 		}
 	}
@@ -104,6 +103,8 @@ void ABRGameMode::ClearActors()
 	for (TActorIterator<ABRObstacle> It(GetWorld()); It; ++It) It->Destroy();
 	for (TActorIterator<ABREnemy> It(GetWorld()); It; ++It) It->Destroy();
 	for (TActorIterator<ABRProjectile> It(GetWorld()); It; ++It) It->Destroy();
+	Chunks.Reset();
+	UsedUp.Reset();
 }
 
 void ABRGameMode::StartRound(int32 N)
@@ -114,7 +115,7 @@ void ABRGameMode::StartRound(int32 N)
 
 	ClearActors();
 	if (ABRBoat* Boat = GetBoat()) Boat->ResetForRound();
-	GenerateWorld();
+	StreamWorld(true);
 
 	// DIFFICULTY: more enemies every round (enemy health/speed/damage also scale in ABREnemy::Init)
 	EnemiesToSpawn = 5 + 3 * N;
@@ -149,13 +150,9 @@ void ABRGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-#if ENABLE_DRAW_DEBUG
-	// Placeholder arena border
-	DrawDebugCircle(GetWorld(), FVector(0, 0, 0), ArenaRadius, 128, FColor::White, false, -1.f, 0, 25.f,
-	                FVector(1, 0, 0), FVector(0, 1, 0), false);
-#endif
-
 	if (Phase != EBRPhase::Playing || Round <= 0) return;
+
+	StreamWorld(false); // keep building ocean ahead of the player
 
 	const int32 Alive = CountAliveEnemies();
 	const int32 MaxAlive = FMath::Min(25, 4 + FMath::RoundToInt(Round * 1.5f));
@@ -175,11 +172,7 @@ void ABRGameMode::SpawnEnemy()
 	ABRBoat* Boat = GetBoat();
 	if (!Boat) return;
 
-	const float Ang = FMath::FRandRange(0.f, 2.f * PI);
-	const float Dist = FMath::FRandRange(1700.f, 2300.f);
-	FVector Loc = Boat->GetActorLocation() + FVector(FMath::Cos(Ang), FMath::Sin(Ang), 0.f) * Dist;
-	Loc = Loc.GetClampedToMaxSize2D(ArenaRadius * 0.97f);
-	Loc.Z = 0.f;
+	const FVector Loc = FindOpenWater(1700.f, 2300.f);
 
 	// More gunboats the further you get (0% in round 1, up to 60%)
 	const float GunboatChance = FMath::Clamp(0.12f * float(Round - 1), 0.f, 0.6f);
@@ -197,35 +190,108 @@ void ABRGameMode::SpawnEnemy()
 
 // ---------------------------------------------------------------- Procedural generation
 
-void ABRGameMode::SpawnObstacle(EBRObstacleType Type, const FVector2D& Pos, float Size, float YawDeg, int32 Seed)
+namespace
+{
+	const float ChunkSize = 3000.f; // size of one square of ocean
+	const int32 LoadRing = 2;       // how many chunks to keep around the player in each direction
+}
+
+FVector ABRGameMode::FindOpenWater(float MinDist, float MaxDist) const
+{
+	const ABRBoat* Boat = GetBoat();
+	const FVector Center = Boat ? Boat->GetActorLocation() : FVector::ZeroVector;
+	FVector P = Center;
+	for (int32 Try = 0; Try < 20; ++Try)
+	{
+		const float Ang = FMath::FRandRange(0.f, 2.f * PI);
+		P = Center + FVector(FMath::Cos(Ang), FMath::Sin(Ang), 0.f) * FMath::FRandRange(MinDist, MaxDist);
+		P.Z = 0.f;
+
+		bool bClear = true;
+		for (TActorIterator<ABRObstacle> It(GetWorld()); It; ++It)
+		{
+			const EBRObstacleType T = It->GetObstacleType();
+			if (T == EBRObstacleType::Trash) continue;
+			if (FVector::Dist2D(P, It->GetActorLocation()) < It->GetSize() + 160.f) { bClear = false; break; }
+		}
+		if (bClear) break;
+	}
+	return P;
+}
+
+ABRObstacle* ABRGameMode::SpawnObstacle(EBRObstacleType Type, const FVector2D& Pos, float Size, float YawDeg, int32 Seed)
 {
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	UClass* Class = ObstacleClass ? ObstacleClass.Get() : ABRObstacle::StaticClass();
-	if (ABRObstacle* O = GetWorld()->SpawnActor<ABRObstacle>(Class, FVector(Pos.X, Pos.Y, 0.f),
-	                                                         FRotator(0.f, YawDeg >= 0.f ? YawDeg : FMath::FRandRange(0.f, 360.f), 0.f), Params))
+	ABRObstacle* O = GetWorld()->SpawnActor<ABRObstacle>(Class, FVector(Pos.X, Pos.Y, 0.f), FRotator(0.f, YawDeg, 0.f), Params);
+	if (O) O->Setup(Type, Size, Seed);
+	return O;
+}
+
+// Creates the ocean around the player and removes what is far behind.
+void ABRGameMode::StreamWorld(bool bLoadAll)
+{
+	const ABRBoat* Boat = GetBoat();
+	if (!Boat) return;
+	const FVector Here = Boat->GetActorLocation();
+	const FIntPoint Mid(FMath::FloorToInt(float(Here.X / ChunkSize)), FMath::FloorToInt(float(Here.Y / ChunkSize)));
+
+	// Remove far chunks, remembering what the player already destroyed there
+	TArray<FIntPoint> Far;
+	for (const TPair<FIntPoint, FChunk>& C : Chunks)
 	{
-		O->Setup(Type, Size, Seed);
+		if (FMath::Abs(C.Key.X - Mid.X) > LoadRing + 1 || FMath::Abs(C.Key.Y - Mid.Y) > LoadRing + 1) Far.Add(C.Key);
+	}
+	for (const FIntPoint& Coord : Far)
+	{
+		const FChunk Old = Chunks[Coord];
+		for (int32 i = 0; i < Old.Items.Num(); ++i)
+		{
+			if (ABRObstacle* O = Old.Items[i].Get()) O->Destroy();
+			else UsedUp.FindOrAdd(Coord).Add(i);
+		}
+		Chunks.Remove(Coord);
+	}
+
+	// Add missing chunks, nearest first. Only one per frame while sailing, to avoid stutter.
+	for (int32 Ring = 0; Ring <= LoadRing; ++Ring)
+	{
+		for (int32 X = -Ring; X <= Ring; ++X)
+		{
+			for (int32 Y = -Ring; Y <= Ring; ++Y)
+			{
+				const FIntPoint Coord(Mid.X + X, Mid.Y + Y);
+				if (Chunks.Contains(Coord)) continue;
+				LoadChunk(Coord);
+				if (!bLoadAll) return;
+			}
+		}
 	}
 }
 
-void ABRGameMode::GenerateWorld()
+void ABRGameMode::LoadChunk(const FIntPoint& Coord)
 {
-	FRandomStream Stream(RunSeed + Round * 7919); // same seed + round = same ocean
+	// Same run + round + place = same contents, so sailing back shows the same islands
+	const uint32 Hash = HashCombine(HashCombine(GetTypeHash(RunSeed), GetTypeHash(Round)), GetTypeHash(Coord));
+	FRandomStream Stream(static_cast<int32>(Hash & 0x7fffffff));
 
 	struct FPlaced { FVector2D Pos; float Radius; };
 	TArray<FPlaced> Placed;
+	FChunk NewChunk;
+	const TSet<int32>* Gone = UsedUp.Find(Coord);
 
 	auto TryPlace = [&](EBRObstacleType Type, float MinSize, float MaxSize, float Margin)
 	{
-		for (int32 Try = 0; Try < 40; ++Try)
+		for (int32 Try = 0; Try < 30; ++Try)
 		{
+			// Everything stays fully inside its own chunk, so neighbours can never overlap
 			const float R = Stream.FRandRange(MinSize, MaxSize);
-			const float Ang = Stream.FRandRange(0.f, 2.f * PI);
-			const float D = FMath::Sqrt(Stream.FRand()) * (ArenaRadius - R - 100.f);
-			const FVector2D P(FMath::Cos(Ang) * D, FMath::Sin(Ang) * D);
+			const float Edge = R + 60.f;
+			const FVector2D P(Coord.X * ChunkSize + Stream.FRandRange(Edge, ChunkSize - Edge),
+			                  Coord.Y * ChunkSize + Stream.FRandRange(Edge, ChunkSize - Edge));
 
-			if (P.Size() < R + 450.f) continue; // keep the spawn point clear
+			if (P.Size() < R + 450.f) continue; // keep the start point clear
 
 			bool bOk = true;
 			for (const FPlaced& O : Placed)
@@ -234,22 +300,28 @@ void ABRGameMode::GenerateWorld()
 			}
 			if (!bOk) continue;
 
-			SpawnObstacle(Type, P, R, -1.f, Stream.RandRange(0, 1000000));
-			Placed.Add({ P, R });
+			const float Yaw = Stream.FRandRange(0.f, 360.f);
+			const int32 Seed = Stream.RandRange(0, 1000000);
+			const int32 Index = NewChunk.Items.Num();
+			ABRObstacle* O = (Gone && Gone->Contains(Index)) ? nullptr : SpawnObstacle(Type, P, R, Yaw, Seed);
+			NewChunk.Items.Add(O);
+			Placed.Add(FPlaced{ P, R });
 			return;
 		}
 	};
 
-	// What fills the ocean. Change the numbers to change the level feel.
-	const int32 Islands = Stream.RandRange(5, 8);
-	const int32 Wrecks  = Stream.RandRange(6, 10);
-	const int32 Piles   = FMath::Min(10, 5 + Round / 2); // trash piles: each one is a single object made of several pieces
-	const int32 Mines   = FMath::Min(20, 4 + Round);
+	// What fills each chunk of ocean. Change the numbers to change the level feel.
+	const int32 Islands = Stream.RandRange(0, 2);
+	const int32 Wrecks  = Stream.RandRange(0, 3);
+	const int32 Piles   = Stream.RandRange(1, 2);
+	const int32 Mines   = Stream.RandRange(0, FMath::Min(4, 1 + Round / 3)); // more mines in later rounds
 
 	for (int32 i = 0; i < Islands; ++i) TryPlace(EBRObstacleType::Island,   350.f, 800.f, 350.f);
 	for (int32 i = 0; i < Wrecks;  ++i) TryPlace(EBRObstacleType::Wreckage, 110.f, 190.f, 250.f);
 	for (int32 i = 0; i < Piles;   ++i) TryPlace(EBRObstacleType::Trash,    230.f, 310.f, 100.f);
 	for (int32 i = 0; i < Mines;   ++i) TryPlace(EBRObstacleType::Mine,      70.f,  90.f, 300.f);
+
+	Chunks.Add(Coord, NewChunk);
 }
 
 // ---------------------------------------------------------------- Coins & shop

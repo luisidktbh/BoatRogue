@@ -10,6 +10,7 @@
 
 class ABRGameMode;
 class ABRBoat;
+class UTexture2D;
 
 enum class EBRHudAction : uint8 { Buy, Reroll, NextRound, Restart };
 
@@ -34,6 +35,8 @@ public:
 
 private:
 	void DrawPlayingHud(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H);
+	void DrawEnemyArrow(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H);
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> DefaultArrow; // built-in red arrow image
 	void DrawShop(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H);
 	void DrawGameOver(ABRGameMode* GM, float S, float W, float H);
 

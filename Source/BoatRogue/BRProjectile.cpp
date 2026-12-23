@@ -88,6 +88,16 @@ void ABRProjectile::StartReturn()
 {
 	bReturning = true;
 	HitActors.Empty(); // enemies can be hit again on the way back
+
+	// Anything we're touching right now won't send a new overlap event, so hit it here
+	TArray<AActor*> Touching;
+	Collision->GetOverlappingActors(Touching);
+	for (AActor* A : Touching)
+	{
+		if (!IsValid(A) || HitActors.Contains(A)) continue;
+		const ABRObstacle* O = Cast<ABRObstacle>(A);
+		if (A->IsA<ABREnemy>() || (O && !O->IsSolid())) HitTarget(A);
+	}
 }
 
 void ABRProjectile::OnOverlap(UPrimitiveComponent*, AActor* Other, UPrimitiveComponent*, int32, bool, const FHitResult&)
@@ -141,8 +151,13 @@ void ABRProjectile::HitTarget(AActor* Target)
 	const FVector Loc = Target->GetActorLocation();
 
 	DealDamage(Target, Dmg, bCrit);
-	if (P.ExplodeRadius > 0.f) Explode(Loc, Dmg * 0.6f, P.ExplodeRadius, Target);
-	if (P.ChainJumps > 0) Chain(Loc, Target, Dmg * 0.5f, P.ChainJumps);
+	if (P.ChainJumps > 0) Chain(Loc, Target, Dmg * 0.5f, P.ChainJumps, FColor::Cyan); // 1st arc: the hit
+	if (P.ExplodeRadius > 0.f)
+	{
+		FVector BlastAt = Loc;
+		AActor* Caught = Explode(Loc, Dmg * 0.6f, P.ExplodeRadius, Target, BlastAt);
+		if (P.ExplosionChainJumps > 0) Chain(BlastAt, Caught, Dmg * 0.5f, P.ExplosionChainJumps, FColor::Magenta); // 2nd arc: the blast
+	}
 
 	if (!Mods.bBoomerang) Destroy(); // boomerangs pierce
 }
@@ -159,7 +174,7 @@ void ABRProjectile::DealDamage(AActor* Target, float Amount, bool bCrit)
 #endif
 }
 
-void ABRProjectile::Explode(const FVector& At, float Dmg, float Radius, AActor* Ignore)
+AActor* ABRProjectile::Explode(const FVector& At, float Dmg, float Radius, AActor* Direct, FVector& OutAt)
 {
 #if ENABLE_DRAW_DEBUG
 	DrawDebugSphere(GetWorld(), At, Radius, 16, FColor::Orange, false, 0.35f, 0, 5.f); // placeholder VFX
@@ -172,17 +187,30 @@ void ABRProjectile::Explode(const FVector& At, float Dmg, float Radius, AActor* 
 	for (const FOverlapResult& R : Overlaps)
 	{
 		AActor* A = R.GetActor();
-		if (!A || A == Ignore || Targets.Contains(A)) continue;
+		if (!A || A == Direct || Targets.Contains(A)) continue;
 		if (A->IsA<ABREnemy>()) { Targets.Add(A); continue; }
 		if (const ABRObstacle* O = Cast<ABRObstacle>(A))
 		{
 			if (!O->IsSolid()) Targets.Add(A);
 		}
 	}
-	for (AActor* A : Targets) DealDamage(A, Dmg, false);
+
+	AActor* Closest = Direct;
+	OutAt = At;
+	float ClosestDist = TNumericLimits<float>::Max();
+	for (AActor* A : Targets) // measured before the damage, because the damage may destroy them
+	{
+		const float D = float(FVector::Dist2D(At, A->GetActorLocation()));
+		if (D < ClosestDist) { ClosestDist = D; Closest = A; OutAt = A->GetActorLocation(); }
+	}
+	for (AActor* A : Targets)
+	{
+		if (IsValid(A)) DealDamage(A, Dmg, false); // a mine going off may already have destroyed it
+	}
+	return Closest;
 }
 
-void ABRProjectile::Chain(const FVector& From, AActor* First, float Dmg, int32 Jumps)
+void ABRProjectile::Chain(const FVector& From, AActor* First, float Dmg, int32 Jumps, const FColor& Color)
 {
 	TSet<AActor*> Visited;
 	Visited.Add(First);
@@ -210,7 +238,7 @@ void ABRProjectile::Chain(const FVector& From, AActor* First, float Dmg, int32 J
 		Visited.Add(Best);
 		const FVector Next = Best->GetActorLocation();
 #if ENABLE_DRAW_DEBUG
-		DrawDebugLine(GetWorld(), Cur + FVector(0, 0, 60), Next + FVector(0, 0, 60), FColor::Cyan, false, 0.25f, 0, 6.f);
+		DrawDebugLine(GetWorld(), Cur + FVector(0, 0, 60), Next + FVector(0, 0, 60), Color, false, 0.25f, 0, 6.f);
 #endif
 		DealDamage(Best, Dmg, false);
 		Cur = Next;

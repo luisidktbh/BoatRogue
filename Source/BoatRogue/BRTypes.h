@@ -48,6 +48,7 @@ struct FBRPhaseEffects
 	float CritMultiplier = 2.f;
 	float ExplodeRadius = 0.f;     // 0 = no explosion
 	int32 ChainJumps = 0;          // 0 = no chain lightning
+	int32 ExplosionChainJumps = 0; // lightning that fires AGAIN from the explosion (lightning right of Explosive)
 };
 
 // Everything a fired projectile needs to know. Built from the card hand by FBRCardLibrary::BuildShot.

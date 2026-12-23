@@ -152,16 +152,22 @@ void ABREnemy::Tick(float DeltaSeconds)
 	AddMovementInput(Move, 1.f);
 	SetActorRotation(FMath::RInterpTo(GetActorRotation(), Dir.Rotation(), DeltaSeconds, 4.f));
 
+	// The ocean is endless: if the player outruns us, catch up just outside their view
+	if (Dist > 4500.f)
+	{
+		SetActorLocation(GM->FindOpenWater(2000.f, 2400.f), false, nullptr, ETeleportType::TeleportPhysics);
+		LastCheckPos = GetActorLocation();
+		StuckCheckTimer = 0.f;
+		return;
+	}
+
 	// Anti-stuck: if wedged behind an island for 2+ seconds, hop to open water near the player.
 	StuckCheckTimer += DeltaSeconds;
 	if (StuckCheckTimer >= 2.f)
 	{
 		if (FVector::Dist2D(GetActorLocation(), LastCheckPos) < 80.f && Dist > 400.f)
 		{
-			FVector P = Boat->GetActorLocation() + FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), 0.f).GetSafeNormal() * 1800.f;
-			P = P.GetClampedToMaxSize2D(GM->ArenaRadius * 0.97f);
-			P.Z = 0.f;
-			SetActorLocation(P, false, nullptr, ETeleportType::TeleportPhysics);
+			SetActorLocation(GM->FindOpenWater(1700.f, 2000.f), false, nullptr, ETeleportType::TeleportPhysics);
 		}
 		LastCheckPos = GetActorLocation();
 		StuckCheckTimer = 0.f;
