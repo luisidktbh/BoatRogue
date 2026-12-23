@@ -40,7 +40,8 @@ void ABRObstacle::Setup(EBRObstacleType InType, float InSize)
 {
 	Type = InType;
 	Size = InSize;
-	BobPhase = FMath::FRandRange(0.f, 6.28f);
+	// Phase depends on position, so neighbouring pieces rise and fall together like a wave rolling through
+	BobPhase = GetActorLocation().X * 0.0035f + GetActorLocation().Y * 0.002f + FMath::FRandRange(-0.3f, 0.3f);
 
 	Collision->SetSphereRadius(Type == EBRObstacleType::Island ? Size * 0.95f : Size);
 	Collision->SetCollisionProfileName(IsSolid() ? TEXT("BlockAll") : TEXT("OverlapAllDynamic"));
@@ -124,10 +125,23 @@ void ABRObstacle::Setup(EBRObstacleType InType, float InSize)
 void ABRObstacle::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	const float T = GetWorld()->GetTimeSeconds() + BobPhase;
-	Visual->SetRelativeLocation(FVector(0, 0, FMath::Sin(T * 2.f) * 6.f));
-	Visual->SetRelativeRotation(FRotator(Type == EBRObstacleType::Wreckage ? FMath::Sin(T * 1.2f) * 2.f : 0.f,
-	                                     Type == EBRObstacleType::Trash ? T * 25.f : 0.f, 0.f));
+
+	// Ocean waves: trash rises and falls and rocks a little. No spinning.
+	const float Phase = GetWorld()->GetTimeSeconds() * 1.6f + BobPhase;
+	const bool bTrash = (Type == EBRObstacleType::Trash);
+	const float Height = FMath::Sin(Phase) * (bTrash ? 16.f : 6.f);
+	float Pitch = 0.f, Roll = 0.f;
+	if (bTrash)
+	{
+		Pitch = FMath::Sin(Phase + 0.8f) * 5.f;
+		Roll = FMath::Cos(Phase) * 6.f;
+	}
+	else if (Type == EBRObstacleType::Wreckage)
+	{
+		Pitch = FMath::Sin(Phase * 0.75f) * 2.f;
+	}
+	Visual->SetRelativeLocation(FVector(0.f, 0.f, Height));
+	Visual->SetRelativeRotation(FRotator(Pitch, 0.f, Roll));
 }
 
 void ABRObstacle::OnOverlap(UPrimitiveComponent*, AActor* Other, UPrimitiveComponent*, int32, bool, const FHitResult&)
