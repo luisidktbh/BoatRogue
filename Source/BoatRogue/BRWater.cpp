@@ -54,7 +54,7 @@ void ABRWater::Fill(const FVector2D& Center, float Time)
 			{
 				const double WX = Center.X - Half + (X + Corner[K][0]) * CellSize;
 				const double WY = Center.Y - Half + (Y + Corner[K][1]) * CellSize;
-				Verts[V + K] = FVector(WX, WY, WaterZ + BR::WaveHeight(WX, WY, Time));
+				Verts[V + K] = FVector(WX, WY, WaterZ + BR::SmoothWave(WX, WY, Time));
 			}
 			for (int32 T = 0; T < 6; T += 3)
 			{

@@ -13,7 +13,6 @@
 #include "Camera/CameraComponent.h"
 #include "InputCoreTypes.h"
 #include "DrawDebugHelpers.h"
-#include "Engine/Engine.h"
 
 ABRBoat::ABRBoat()
 {
@@ -126,14 +125,6 @@ void ABRBoat::Tick(float DeltaSeconds)
 		if (PC->IsInputKeyDown(EKeys::S) || PC->IsInputKeyDown(EKeys::Down))  In.X -= 1.f;
 		if (PC->IsInputKeyDown(EKeys::D) || PC->IsInputKeyDown(EKeys::Right)) In.Y += 1.f;
 		if (PC->IsInputKeyDown(EKeys::A) || PC->IsInputKeyDown(EKeys::Left))  In.Y -= 1.f;
-	}
-	// TEMP DIAGNOSTIC (remove once WASD works): shows live input values at the top-left of the game view
-	if (GEngine)
-	{
-		GEngine->AddOnScreenDebugMessage(101, 0.f, FColor::Green,
-			FString::Printf(TEXT("DIAG  W:%d A:%d S:%d D:%d  Phase:%d  PlayingFlag:%d  In:(%.0f,%.0f)  Vel:%.0f  Pos:(%.0f,%.0f)"),
-				PC->IsInputKeyDown(EKeys::W), PC->IsInputKeyDown(EKeys::A), PC->IsInputKeyDown(EKeys::S), PC->IsInputKeyDown(EKeys::D),
-				(int32)GM->Phase, bPlaying ? 1 : 0, In.X, In.Y, SailVelocity.Size(), GetActorLocation().X, GetActorLocation().Y));
 	}
 	const FVector Wish = In.IsNearlyZero() ? FVector::ZeroVector : In.GetSafeNormal() * Stats.MoveSpeed;
 	const float Accel = Wish.IsNearlyZero() ? 1200.f : 3500.f; // boats drift a bit when you let go

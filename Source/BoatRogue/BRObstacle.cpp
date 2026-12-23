@@ -4,6 +4,7 @@
 #include "BREnemy.h"
 #include "BRGameMode.h"
 #include "BRWaves.h"
+#include "BRPileSolver.h"
 #include "StaticMeshResources.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -132,10 +133,6 @@ void ABRObstacle::Setup(EBRObstacleType InType, float InSize, int32 InSeed)
 
 namespace
 {
-	const float PileCell = 6.f; // resolution of the stacking check, in game units
-
-	struct FCellSpan { float Lo = 0.f; float Hi = 0.f; }; // lowest and highest point of a piece above one grid cell
-
 	// The real triangles of a mesh. Falls back to its bounding box if the data isn't readable.
 	// (For packaged/mobile builds tick "Allow CPU Access" on the trash meshes.)
 	void GetTriangles(UStaticMesh* Mesh, TArray<FVector>& Verts, TArray<int32>& Indices)
@@ -161,65 +158,6 @@ namespace
 		}
 		const int32 Faces[36] = { 0,1,3, 0,3,2,  4,6,7, 4,7,5,  0,4,5, 0,5,1,  2,3,7, 2,7,6,  0,2,6, 0,6,4,  1,5,7, 1,7,3 };
 		Indices.Append(Faces, 36);
-	}
-
-	void AddSample(TMap<FIntPoint, FCellSpan>& Cells, const FIntPoint& Key, float Z)
-	{
-		if (FCellSpan* Found = Cells.Find(Key))
-		{
-			Found->Lo = FMath::Min(Found->Lo, Z);
-			Found->Hi = FMath::Max(Found->Hi, Z);
-		}
-		else
-		{
-			Cells.Add(Key, FCellSpan{ Z, Z });
-		}
-	}
-
-	// Turns a posed mesh into a small height map: for each cell, its underside and its top
-	void Rasterize(const TArray<FVector>& V, const TArray<int32>& I, TMap<FIntPoint, FCellSpan>& Cells)
-	{
-		auto CellOf = [](double X) { return FMath::FloorToInt(float(X) / PileCell); };
-
-		for (int32 t = 0; t + 2 < I.Num(); t += 3)
-		{
-			const FVector P[3] = { V[I[t]], V[I[t + 1]], V[I[t + 2]] };
-
-			// Edges (catches thin things like planks and bottle necks)
-			for (int32 e = 0; e < 3; ++e)
-			{
-				const FVector A = P[e];
-				const FVector B = P[(e + 1) % 3];
-				const int32 Steps = FMath::Max(1, FMath::CeilToInt(float(FVector::Dist2D(A, B)) / (PileCell * 0.5f)));
-				for (int32 s = 0; s <= Steps; ++s)
-				{
-					const FVector Q = FMath::Lerp(A, B, double(s) / Steps);
-					AddSample(Cells, FIntPoint(CellOf(Q.X), CellOf(Q.Y)), float(Q.Z));
-				}
-			}
-
-			// Inside of the triangle
-			const double Den = (P[1].Y - P[2].Y) * (P[0].X - P[2].X) + (P[2].X - P[1].X) * (P[0].Y - P[2].Y);
-			if (FMath::Abs(Den) < 0.001) continue; // seen edge-on
-
-			const int32 X0 = CellOf(FMath::Min3(P[0].X, P[1].X, P[2].X));
-			const int32 X1 = CellOf(FMath::Max3(P[0].X, P[1].X, P[2].X));
-			const int32 Y0 = CellOf(FMath::Min3(P[0].Y, P[1].Y, P[2].Y));
-			const int32 Y1 = CellOf(FMath::Max3(P[0].Y, P[1].Y, P[2].Y));
-			for (int32 x = X0; x <= X1; ++x)
-			{
-				for (int32 y = Y0; y <= Y1; ++y)
-				{
-					const double CX = (x + 0.5) * PileCell;
-					const double CY = (y + 0.5) * PileCell;
-					const double W0 = ((P[1].Y - P[2].Y) * (CX - P[2].X) + (P[2].X - P[1].X) * (CY - P[2].Y)) / Den;
-					const double W1 = ((P[2].Y - P[0].Y) * (CX - P[2].X) + (P[0].X - P[2].X) * (CY - P[2].Y)) / Den;
-					const double W2 = 1.0 - W0 - W1;
-					if (W0 < -0.01 || W1 < -0.01 || W2 < -0.01) continue;
-					AddSample(Cells, FIntPoint(x, y), float(W0 * P[0].Z + W1 * P[1].Z + W2 * P[2].Z));
-				}
-			}
-		}
 	}
 }
 
@@ -297,16 +235,12 @@ void ABRObstacle::BuildPile(int32 InSeed)
 	Chosen.Sort([](const FItem& A, const FItem& B) { return A.Radius > B.Radius; });
 
 	// ---- 3. Drop them into the sea, one after another ----
-	// Every piece is lowered until its real shape touches either the water or whatever is already
-	// there. So pieces rest ON each other: no floating in mid-air and no sinking into each other.
-	struct FTop { float Z = 0.f; int32 Owner = 0; };
-	TMap<FIntPoint, FTop> PileTop;
-
+	// BRPileSolver.h lets each piece tip, roll and slide until it truly rests on the others or the water.
 	struct FPlacedPiece
 	{
 		UStaticMesh* Mesh = nullptr;
 		FVector Location = FVector::ZeroVector;
-		FRotator Rotation = FRotator::ZeroRotator;
+		FQuat Rotation = FQuat::Identity;
 		FVector Scale = FVector::OneVector;
 		FVector2D Spot = FVector2D::ZeroVector;
 		bool bTint = false;
@@ -317,106 +251,42 @@ void ABRObstacle::BuildPile(int32 InSeed)
 	const float WaterZ = -5.f; // flat sea level
 	CoinValue = 0;
 
+	FBRPileSolver Solver;
+
 	for (const FItem& It : Chosen)
 	{
-		TArray<FVector> Raw;
+		TArray<FVector> Verts;
 		TArray<int32> Indices;
-		GetTriangles(It.Mesh, Raw, Indices);
+		GetTriangles(It.Mesh, Verts, Indices);
+		for (FVector& V : Verts) V = V * It.Scale - It.Center;
 
-		const FRotator Rot(S.FRandRange(-4.f, 4.f), S.FRandRange(0.f, 360.f), S.FRandRange(-4.f, 4.f));
-		TArray<FVector> Posed;
-		float Reach = 0.f;
-		for (const FVector& P : Raw)
+		const float FloatZ = WaterZ + FMath::Max(1.5f, It.HalfH * 0.15f); // a bit less than half under water
+		const int32 Index = Pieces.Num();
+		FVector Pos = FVector::ZeroVector;
+		FQuat Rot = FQuat::Identity;
+		TArray<int32> Touching;
+		if (!Solver.Place(Verts, Indices, Index, FloatZ, Size, S, Pos, Rot, Touching)) continue;
+
+		FPlacedPiece Done;
+		Done.Mesh = It.Mesh;
+		Done.Rotation = Rot;
+		Done.Scale = It.Scale;
+		Done.Spot = FVector2D(Pos.X, Pos.Y);
+		Done.Location = Pos - Rot.RotateVector(It.Center); // handles off-center pivots
+		Done.bTint = It.bTint;
+		Done.Group = Index;
+		Pieces.Add(Done);
+
+		// Pieces that touch move together: merge their groups
+		for (int32 Other : Touching)
 		{
-			const FVector Q = Rot.RotateVector(P * It.Scale - It.Center);
-			Reach = FMath::Max(Reach, float(Q.Size2D()));
-			Posed.Add(Q);
+			const int32 OldGroup = Pieces[Other].Group;
+			const int32 NewGroup = Pieces[Index].Group;
+			if (OldGroup == NewGroup) continue;
+			for (FPlacedPiece& P : Pieces) { if (P.Group == OldGroup) P.Group = NewGroup; }
 		}
 
-		TMap<FIntPoint, FCellSpan> Shape;
-		Rasterize(Posed, Indices, Shape);
-
-		const float FloatZ = WaterZ + FMath::Max(3.f, It.HalfH * 0.3f); // about a third under water
-
-		for (int32 Try = 0; Try < 30; ++Try)
-		{
-			FVector2D Spot(0.0, 0.0);
-			if (Pieces.Num() > 0 && S.FRand() < 0.55f) // aim next to (or onto) a piece that's already there
-			{
-				const FVector2D Near = Pieces[S.RandRange(0, Pieces.Num() - 1)].Spot;
-				Spot = Near + FVector2D(S.FRandRange(-Reach, Reach), S.FRandRange(-Reach, Reach));
-			}
-			else
-			{
-				const float A = S.FRandRange(0.f, 2.f * PI);
-				const float D = FMath::Sqrt(S.FRand()) * FMath::Max(0.f, Size - Reach);
-				Spot = FVector2D(FMath::Cos(A) * D, FMath::Sin(A) * D);
-			}
-			if (Spot.Size() + Reach * 0.6f > Size) continue; // stay inside this pile's circle
-
-			// Snap to the grid so cells line up
-			const FIntPoint Offset(FMath::RoundToInt(float(Spot.X) / PileCell), FMath::RoundToInt(float(Spot.Y) / PileCell));
-			Spot = FVector2D(Offset.X * PileCell, Offset.Y * PileCell);
-
-			// How high must this piece sit so it goes through nothing?
-			float Z = FloatZ;
-			for (const TPair<FIntPoint, FCellSpan>& Cell : Shape)
-			{
-				if (const FTop* Under = PileTop.Find(Cell.Key + Offset)) Z = FMath::Max(Z, Under->Z - Cell.Value.Lo);
-			}
-			const bool bStacked = Z > FloatZ + 1.f;
-			if (Z - FloatZ > 130.f) continue; // no towers
-
-			// Which pieces is it touching, and is its middle actually supported?
-			TSet<int32> Touching;
-			FBox2D Contact(ForceInit);
-			for (const TPair<FIntPoint, FCellSpan>& Cell : Shape)
-			{
-				const FTop* Under = PileTop.Find(Cell.Key + Offset);
-				if (Under && Under->Z - Cell.Value.Lo > Z - 4.f)
-				{
-					Touching.Add(Under->Owner);
-					Contact += FVector2D((Cell.Key.X + 0.5f) * PileCell, (Cell.Key.Y + 0.5f) * PileCell);
-				}
-			}
-			if (bStacked && (Contact.Min.X > 12.0 || Contact.Max.X < -12.0 || Contact.Min.Y > 12.0 || Contact.Max.Y < -12.0))
-			{
-				continue; // it would tip off the edge
-			}
-
-			// Accept it
-			const int32 Index = Pieces.Num();
-			FPlacedPiece Done;
-			Done.Mesh = It.Mesh;
-			Done.Rotation = Rot;
-			Done.Scale = It.Scale;
-			Done.Spot = Spot;
-			Done.Location = FVector(Spot.X, Spot.Y, Z) - Rot.RotateVector(It.Center); // handles off-center pivots
-			Done.bTint = It.bTint;
-			Done.Group = Index;
-			Pieces.Add(Done);
-
-			// Merge the groups of everything it touches
-			for (int32 Other : Touching)
-			{
-				const int32 OldGroup = Pieces[Other].Group;
-				const int32 NewGroup = Pieces[Index].Group;
-				if (OldGroup == NewGroup) continue;
-				for (FPlacedPiece& P : Pieces) { if (P.Group == OldGroup) P.Group = NewGroup; }
-			}
-
-			for (const TPair<FIntPoint, FCellSpan>& Cell : Shape)
-			{
-				const FIntPoint Key = Cell.Key + Offset;
-				const float Top = Z + Cell.Value.Hi;
-				FTop* Existing = PileTop.Find(Key);
-				if (!Existing) PileTop.Add(Key, FTop{ Top, Index });
-				else if (Top > Existing->Z) *Existing = FTop{ Top, Index };
-			}
-
-			CoinValue += S.RandRange(1, 2); // the whole pile pays out once, based on how many pieces it holds
-			break;
-		}
+		CoinValue += S.RandRange(1, 2); // the whole pile pays out once, based on how many pieces it holds
 	}
 
 	// ---- 4. Create the visible pieces ----

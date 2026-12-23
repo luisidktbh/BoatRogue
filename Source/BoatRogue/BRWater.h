@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "BRWaves.h"
 #include "BRWater.generated.h"
 
 class UProceduralMeshComponent;
@@ -25,7 +26,7 @@ private:
 	void Fill(const FVector2D& Center, float Time);
 
 	static constexpr int32 Cells = 60;        // squares per side
-	static constexpr float CellSize = 160.f;  // bigger = cheaper and more faceted
+	static constexpr float CellSize = BR::WaveCell; // set in BRWaves.h
 	static constexpr float WaterZ = -5.f;
 
 	TArray<FVector> Verts;
