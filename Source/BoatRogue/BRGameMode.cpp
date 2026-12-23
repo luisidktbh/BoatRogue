@@ -248,15 +248,64 @@ void ABRGameMode::GenerateWorld()
 		}
 	};
 
+	// Trash comes in CLUMPS: a patch of floating junk with several pieces packed close together.
+	auto PlaceClump = [&]()
+	{
+		const float ClumpR = Stream.FRandRange(320.f, 520.f); // size of the patch
+		for (int32 Try = 0; Try < 60; ++Try)
+		{
+			const float Ang = Stream.FRandRange(0.f, 2.f * PI);
+			const float D = FMath::Sqrt(Stream.FRand()) * (ArenaRadius - ClumpR - 100.f);
+			const FVector2D C(FMath::Cos(Ang) * D, FMath::Sin(Ang) * D);
+
+			if (C.Size() < ClumpR + 450.f) continue; // keep the spawn point clear
+
+			bool bOk = true;
+			for (const FPlaced& O : Placed)
+			{
+				if (FVector2D::Distance(C, O.Pos) < ClumpR + O.Radius + 120.f) { bOk = false; break; }
+			}
+			if (!bOk) continue;
+
+			Placed.Add({ C, ClumpR });
+
+			// Pieces per clump: 4-7, plus one more every 4 rounds (max 10)
+			const int32 Pieces = FMath::Min(10, Stream.RandRange(4, 7) + Round / 4);
+			TArray<FPlaced> Local;
+			for (int32 i = 0; i < Pieces; ++i)
+			{
+				for (int32 T = 0; T < 20; ++T)
+				{
+					const float R = Stream.FRandRange(55.f, 80.f);
+					const float A = Stream.FRandRange(0.f, 2.f * PI);
+					const float Dist = FMath::Sqrt(Stream.FRand()) * FMath::Max(0.f, ClumpR - R);
+					const FVector2D P(C.X + FMath::Cos(A) * Dist, C.Y + FMath::Sin(A) * Dist);
+
+					bool bFree = true;
+					for (const FPlaced& L : Local)
+					{
+						if (FVector2D::Distance(P, L.Pos) < R + L.Radius + 15.f) { bFree = false; break; }
+					}
+					if (!bFree) continue;
+
+					SpawnObstacle(EBRObstacleType::Trash, P, R);
+					Local.Add({ P, R });
+					break;
+				}
+			}
+			return;
+		}
+	};
+
 	// What fills the ocean. Change the numbers to change the level feel.
-	const int32 Islands  = Stream.RandRange(5, 8);
-	const int32 Wrecks   = Stream.RandRange(6, 10);
-	const int32 Trash    = FMath::Min(50, 22 + 2 * Round);
-	const int32 Mines    = FMath::Min(20, 4 + Round);
+	const int32 Islands = Stream.RandRange(5, 8);
+	const int32 Wrecks  = Stream.RandRange(6, 10);
+	const int32 Clumps  = FMath::Min(9, 3 + (Round + 1) / 2); // more trash patches in later rounds
+	const int32 Mines   = FMath::Min(20, 4 + Round);
 
 	for (int32 i = 0; i < Islands; ++i) TryPlace(EBRObstacleType::Island,   350.f, 800.f, 350.f);
 	for (int32 i = 0; i < Wrecks;  ++i) TryPlace(EBRObstacleType::Wreckage, 110.f, 190.f, 250.f);
-	for (int32 i = 0; i < Trash;   ++i) TryPlace(EBRObstacleType::Trash,     55.f,  80.f, 120.f);
+	for (int32 i = 0; i < Clumps;  ++i) PlaceClump();
 	for (int32 i = 0; i < Mines;   ++i) TryPlace(EBRObstacleType::Mine,      70.f,  90.f, 300.f);
 }
 
