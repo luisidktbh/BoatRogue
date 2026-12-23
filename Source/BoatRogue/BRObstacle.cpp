@@ -143,9 +143,10 @@ void ABRObstacle::BuildPile(int32 InSeed)
 	{
 		UStaticMesh* Mesh = nullptr;
 		FVector Scale = FVector::OneVector;
-		float Radius = 50.f;   // footprint radius
+		float Radius = 50.f;   // overall size, used for sorting
+		FVector2D Half = FVector2D(25.0, 25.0); // half width/length of the box seen from above
 		float HalfH = 25.f;    // half height
-		float CenterZ = 0.f;   // where the middle of the mesh is, relative to its pivot
+		FVector Center = FVector::ZeroVector;   // middle of the mesh relative to its pivot (already scaled)
 		bool bTint = false;
 	};
 
@@ -172,8 +173,9 @@ void ABRObstacle::BuildPile(int32 InSeed)
 			It.Mesh = M;
 			It.Scale = FVector(Sc);
 			It.Radius = VisR;
+			It.Half = FVector2D(B.BoxExtent.X * Sc, B.BoxExtent.Y * Sc);
 			It.HalfH = float(B.BoxExtent.Z) * Sc;
-			It.CenterZ = float(B.Origin.Z) * Sc;
+			It.Center = B.Origin * Sc;
 			Palette.Add(It);
 		}
 	}
@@ -184,6 +186,7 @@ void ABRObstacle::BuildPile(int32 InSeed)
 		{
 			FItem It;
 			It.Mesh = Mesh; It.Scale = Scale; It.Radius = Radius; It.HalfH = HalfH; It.bTint = true;
+			It.Half = FVector2D(Scale.X * 50.0, Scale.Y * 50.0); // basic shapes are 100 units wide
 			Palette.Add(It);
 		};
 		AddShape(ShapeCylinder, FVector(0.65f, 0.65f, 0.85f), 38.f, 42.f);
@@ -199,51 +202,100 @@ void ABRObstacle::BuildPile(int32 InSeed)
 	Chosen.Sort([](const FItem& A, const FItem& B) { return A.Radius > B.Radius; });
 
 	// ---- 3. Drop them into a heap ----
-	struct FDone { FVector2D Pos; float Radius; float TopZ; };
-	TArray<FDone> Done;
-	const float Spread = Size * 0.5f;
+	// Each piece is treated as a rotated box. A piece either floats on open water, or rests
+	// directly on top of a piece that is really underneath its middle. Never in mid-air.
+	struct FBoxTop { FVector2D C; FVector2D AxisX; FVector2D AxisY; FVector2D Half; float TopZ; };
+	TArray<FBoxTop> Done;
+
+	// Do two rotated rectangles overlap? (separating axis test)
+	auto Overlaps = [](const FBoxTop& A, const FBoxTop& B) -> bool
+	{
+		const FVector2D Axes[4] = { A.AxisX, A.AxisY, B.AxisX, B.AxisY };
+		const FVector2D Delta = B.C - A.C;
+		for (const FVector2D& Ax : Axes)
+		{
+			const double RA = A.Half.X * FMath::Abs(FVector2D::DotProduct(A.AxisX, Ax)) + A.Half.Y * FMath::Abs(FVector2D::DotProduct(A.AxisY, Ax));
+			const double RB = B.Half.X * FMath::Abs(FVector2D::DotProduct(B.AxisX, Ax)) + B.Half.Y * FMath::Abs(FVector2D::DotProduct(B.AxisY, Ax));
+			if (FMath::Abs(FVector2D::DotProduct(Delta, Ax)) > RA + RB) return false; // found a gap
+		}
+		return true;
+	};
+
+	// Is this point well inside the box (not just hanging off an edge)?
+	auto Supports = [](const FBoxTop& B, const FVector2D& P) -> bool
+	{
+		const FVector2D D = P - B.C;
+		return FMath::Abs(FVector2D::DotProduct(D, B.AxisX)) <= B.Half.X * 0.7
+		    && FMath::Abs(FVector2D::DotProduct(D, B.AxisY)) <= B.Half.Y * 0.7;
+	};
+
 	const FLinearColor Colors[4] = { FLinearColor(0.2f, 0.4f, 0.8f), FLinearColor(0.3f, 0.7f, 0.3f),
 	                                 FLinearColor(0.75f, 0.75f, 0.75f), FLinearColor(0.45f, 0.30f, 0.15f) };
 
 	CoinValue = 0;
 	for (const FItem& It : Chosen)
 	{
-		FVector2D Pos(0.0, 0.0);
-		float SupportTop = 0.f;
-		for (int32 Try = 0; Try < 8; ++Try)
+		const float Yaw = S.FRandRange(0.f, 360.f);
+		const float Rad = FMath::DegreesToRadians(Yaw);
+
+		FBoxTop Box;
+		Box.AxisX = FVector2D(FMath::Cos(Rad), FMath::Sin(Rad));
+		Box.AxisY = FVector2D(-Box.AxisX.Y, Box.AxisX.X);
+		Box.Half = It.Half;
+
+		bool bPlaced = false;
+		float BottomZ = 0.f;
+		bool bStacked = false;
+
+		for (int32 Try = 0; Try < 40 && !bPlaced; ++Try)
 		{
+			// Search a slightly wider area each time a spot doesn't work
+			const float Spread = Size * (0.45f + 0.02f * Try);
 			const float A = S.FRandRange(0.f, 2.f * PI);
 			const float D = FMath::Sqrt(S.FRand()) * Spread;
-			Pos = FVector2D(FMath::Cos(A) * D, FMath::Sin(A) * D);
+			Box.C = FVector2D(FMath::Cos(A) * D, FMath::Sin(A) * D);
 
-			float Top = 0.f; // height of whatever is already under this spot
-			for (const FDone& Other : Done)
+			// Find the highest piece we would collide with here
+			const FBoxTop* Highest = nullptr;
+			for (const FBoxTop& Other : Done)
 			{
-				if (FVector2D::Distance(Pos, Other.Pos) < Other.Radius * 0.7f) Top = FMath::Max(Top, Other.TopZ);
+				if (Overlaps(Box, Other) && (!Highest || Other.TopZ > Highest->TopZ)) Highest = &Other;
 			}
-			SupportTop = Top;
-			// Over something: usually look for a free spot instead, so only some pieces end up stacked
-			if (Top > 0.f && S.FRand() > 0.4f && Try < 7) continue;
-			break;
-		}
 
-		const bool bStacked = SupportTop > 0.f;
-		const float CenterZ = bStacked ? SupportTop + It.HalfH * 0.85f // rests on what is below, sinking in a bit
-		                               : It.HalfH * 0.6f;               // floats low in the water
-		const float Tilt = bStacked ? 12.f : 5.f;
+			if (!Highest) // open water
+			{
+				BottomZ = -It.HalfH * 0.4f; // sits low in the water
+				bStacked = false;
+				bPlaced = true;
+			}
+			else if (Supports(*Highest, Box.C)) // rests on top of it
+			{
+				BottomZ = Highest->TopZ - 1.f;
+				bStacked = true;
+				bPlaced = true;
+			}
+		}
+		if (!bPlaced) continue; // no sensible spot: leave this piece out
+
+		// Meshes exported from Blender often have off-center pivots, so correct for that
+		const FVector2D Off = Box.AxisX * It.Center.X + Box.AxisY * It.Center.Y;
+		const float PivotZ = BottomZ + It.HalfH - float(It.Center.Z);
 
 		UStaticMeshComponent* Piece = NewObject<UStaticMeshComponent>(this);
 		Piece->SetupAttachment(Visual);
 		Piece->SetStaticMesh(It.Mesh);
-		Piece->SetRelativeLocation(FVector(Pos.X, Pos.Y, CenterZ - It.CenterZ));
-		Piece->SetRelativeRotation(FRotator(S.FRandRange(-Tilt, Tilt), S.FRandRange(0.f, 360.f), S.FRandRange(-Tilt, Tilt)));
+		Piece->SetRelativeLocation(FVector(Box.C.X - Off.X, Box.C.Y - Off.Y, PivotZ));
+		// Stacked pieces lie flat so they don't poke through what they rest on
+		const float Tilt = bStacked ? 0.f : 4.f;
+		Piece->SetRelativeRotation(FRotator(S.FRandRange(-Tilt, Tilt), Yaw, S.FRandRange(-Tilt, Tilt)));
 		Piece->SetRelativeScale3D(It.Scale);
 		Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Piece->RegisterComponent();
 		if (It.bTint) BR::Tint(Piece, Colors[S.RandRange(0, 3)]);
 		PileMeshes.Add(Piece);
 
-		Done.Add({ Pos, It.Radius, CenterZ + It.HalfH });
+		Box.TopZ = BottomZ + 2.f * It.HalfH;
+		Done.Add(Box);
 		CoinValue += S.RandRange(1, 2); // the whole pile pays out once, based on how many pieces it holds
 	}
 }
