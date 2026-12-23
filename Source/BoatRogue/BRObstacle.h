@@ -1,0 +1,58 @@
+// BRObstacle.h
+// One class for everything floating in the ocean: Island, Wreckage, Trash, Mine.
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "BRTypes.h"
+#include "BRObstacle.generated.h"
+
+class USphereComponent;
+
+UCLASS()
+class ABRObstacle : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ABRObstacle();
+
+	void Setup(EBRObstacleType InType, float InSize);
+
+	bool IsSolid() const { return Type == EBRObstacleType::Island || Type == EBRObstacleType::Wreckage; }
+	EBRObstacleType GetObstacleType() const { return Type; }
+
+	virtual void Tick(float DeltaSeconds) override;
+	virtual float TakeDamage(float DamageAmount, struct FDamageEvent const& DamageEvent,
+	                         AController* EventInstigator, AActor* DamageCauser) override;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Obstacle") TObjectPtr<USphereComponent> Collision;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Obstacle") TObjectPtr<USceneComponent> Visual;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Obstacle") TObjectPtr<UStaticMeshComponent> BodyMesh;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Obstacle") TObjectPtr<UStaticMeshComponent> DetailMesh;
+
+	// ---- Put your own 3D models here (in a Blueprint child, BP_Obstacle) ----
+	UPROPERTY(EditAnywhere, Category = "Custom Models") TObjectPtr<UStaticMesh> IslandModel;
+	UPROPERTY(EditAnywhere, Category = "Custom Models") TObjectPtr<UStaticMesh> WreckageModel;
+	UPROPERTY(EditAnywhere, Category = "Custom Models") TObjectPtr<UStaticMesh> TrashModel;
+	UPROPERTY(EditAnywhere, Category = "Custom Models") TObjectPtr<UStaticMesh> MineModel;
+	UPROPERTY(EditAnywhere, Category = "Custom Models") float CustomModelScale = 1.f;
+
+private:
+	UFUNCTION()
+	void OnOverlap(UPrimitiveComponent* OverlappedComp, AActor* OtherActor, UPrimitiveComponent* OtherComp,
+	               int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
+
+	void Explode();
+
+	UPROPERTY() TObjectPtr<UStaticMesh> ShapeSphere;
+	UPROPERTY() TObjectPtr<UStaticMesh> ShapeCube;
+	UPROPERTY() TObjectPtr<UStaticMesh> ShapeCone;
+	UPROPERTY() TObjectPtr<UStaticMesh> ShapeCylinder;
+
+	EBRObstacleType Type = EBRObstacleType::Trash;
+	float Size = 100.f;
+	int32 CoinValue = 1;
+	float BobPhase = 0.f;
+	bool bDone = false;
+};

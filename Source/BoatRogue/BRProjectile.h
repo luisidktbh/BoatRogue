@@ -1,0 +1,46 @@
+// BRProjectile.h
+// Used for BOTH player shots and enemy shots.
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "BRTypes.h"
+#include "BRProjectile.generated.h"
+
+class USphereComponent;
+
+UCLASS()
+class ABRProjectile : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ABRProjectile();
+
+	void InitPlayerShot(const FBRShotMods& InMods, AActor* InOwner, const FVector& InDir);
+	void InitEnemyShot(float InDamage, float InSpeed, float InRange, const FVector& InDir);
+
+	virtual void Tick(float DeltaSeconds) override;
+
+	// Swap the static mesh on this component in a Blueprint child to use your own bullet model.
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Projectile") TObjectPtr<USphereComponent> Collision;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Projectile") TObjectPtr<UStaticMeshComponent> Mesh;
+
+private:
+	UFUNCTION()
+	void OnOverlap(UPrimitiveComponent* OverlappedComp, AActor* OtherActor, UPrimitiveComponent* OtherComp,
+	               int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
+
+	void HitTarget(AActor* Target);
+	void StartReturn();
+	void DealDamage(AActor* Target, float Amount, bool bCrit);
+	void Explode(const FVector& At, float Dmg, float Radius, AActor* Ignore);
+	void Chain(const FVector& From, AActor* First, float Dmg, int32 Jumps);
+
+	FBRShotMods Mods;
+	bool bFromPlayer = false;
+	bool bReturning = false;
+	float Travelled = 0.f;
+	FVector Dir = FVector::ForwardVector;
+	TSet<TWeakObjectPtr<AActor>> HitActors;
+};

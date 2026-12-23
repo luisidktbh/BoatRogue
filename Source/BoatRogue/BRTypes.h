@@ -1,0 +1,106 @@
+// BRTypes.h
+// Shared enums, structs and small helpers used by every other file.
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/DamageEvents.h"
+#include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/ConstructorHelpers.h"
+#include "BRTypes.generated.h"
+
+UENUM(BlueprintType)
+enum class EBRCardType : uint8 { Boomerang, Explosive, ChainLightning, Rock, Banana };
+
+UENUM(BlueprintType)
+enum class EBRStatUpgrade : uint8 { MaxHealth, MoveSpeed, CoinBonus, FireRate };
+
+UENUM(BlueprintType)
+enum class EBREnemyType : uint8 { Shark, Gunboat };
+
+UENUM(BlueprintType)
+enum class EBRObstacleType : uint8 { Island, Wreckage, Trash, Mine };
+
+UENUM(BlueprintType)
+enum class EBRPhase : uint8 { Playing, Shop, GameOver };
+
+// The boat's base stats. Editable on the boat Blueprint. Shop upgrades change these during a run.
+USTRUCT(BlueprintType)
+struct FBRBoatStats
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) float MaxHealth = 100.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) float MoveSpeed = 650.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) float CoinMultiplier = 1.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) float FireRate = 2.5f;        // shots per second
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) float BaseDamage = 10.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) float ProjectileSpeed = 2200.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) float BaseRange = 1500.f;
+};
+
+// What a projectile does during one "phase" of its flight (outbound or return trip).
+struct FBRPhaseEffects
+{
+	float Damage = 10.f;
+	float CritChance = 0.f;        // 0..1
+	float CritMultiplier = 2.f;
+	float ExplodeRadius = 0.f;     // 0 = no explosion
+	int32 ChainJumps = 0;          // 0 = no chain lightning
+};
+
+// Everything a fired projectile needs to know. Built from the card hand by FBRCardLibrary::BuildShot.
+struct FBRShotMods
+{
+	FBRPhaseEffects Out;
+	FBRPhaseEffects Back;
+	bool bBoomerang = false;
+	float Speed = 2200.f;
+	float Range = 1500.f;
+};
+
+// Card (or upgrade) as shown in the shop / hand.
+struct FBRCardDef
+{
+	EBRCardType Type = EBRCardType::Rock;
+	FString Name;
+	TArray<FString> Lines;     // description lines (kept short so they fit on a card)
+	int32 Cost = 10;
+	FLinearColor Color = FLinearColor::White;
+};
+
+struct FBRShopOffer
+{
+	bool bIsCard = true;
+	EBRCardType Card = EBRCardType::Rock;
+	EBRStatUpgrade Upgrade = EBRStatUpgrade::MaxHealth;
+	FBRCardDef Def;
+	int32 Cost = 10;
+	bool bSold = false;
+};
+
+namespace BR
+{
+	// Loads one of Unreal's built-in placeholder shapes: Cube, Sphere, Cylinder, Cone, Plane.
+	// Only call this from a constructor.
+	inline UStaticMesh* Shape(const TCHAR* Name)
+	{
+		const FString Path = FString::Printf(TEXT("/Engine/BasicShapes/%s.%s"), Name, Name);
+		ConstructorHelpers::FObjectFinder<UStaticMesh> Finder(*Path);
+		return Finder.Succeeded() ? Finder.Object : nullptr;
+	}
+
+	// Colors a placeholder shape. Does nothing if you've swapped in your own model,
+	// so your own materials are never overwritten.
+	inline void Tint(UStaticMeshComponent* Comp, const FLinearColor& Color)
+	{
+		if (!Comp || !Comp->GetStaticMesh()) return;
+		if (!Comp->GetStaticMesh()->GetPathName().StartsWith(TEXT("/Engine/BasicShapes"))) return;
+		if (UMaterialInstanceDynamic* M = Comp->CreateAndSetMaterialInstanceDynamic(0))
+		{
+			M->SetVectorParameterValue(TEXT("Color"), Color);
+			M->SetVectorParameterValue(TEXT("BaseColor"), Color);
+		}
+	}
+}

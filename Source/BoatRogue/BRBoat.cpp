@@ -1,0 +1,238 @@
+// BRBoat.cpp
+#include "BRBoat.h"
+#include "BRGameMode.h"
+#include "BRProjectile.h"
+#include "BRCardLibrary.h"
+#include "Components/SphereComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "GameFramework/FloatingPawnMovement.h"
+#include "GameFramework/PlayerController.h"
+#include "Camera/CameraComponent.h"
+#include "InputCoreTypes.h"
+#include "DrawDebugHelpers.h"
+
+ABRBoat::ABRBoat()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	bUseControllerRotationYaw = false; // we rotate the hull ourselves
+	ProjectileClass = ABRProjectile::StaticClass();
+
+	Collision = CreateDefaultSubobject<USphereComponent>(TEXT("Collision"));
+	Collision->InitSphereRadius(110.f);
+	Collision->SetCollisionProfileName(TEXT("Pawn"));
+	Collision->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore); // boats don't bump each other
+	RootComponent = Collision;
+
+	BodyRoot = CreateDefaultSubobject<USceneComponent>(TEXT("BodyRoot")); // this part bobs on the waves
+	BodyRoot->SetupAttachment(RootComponent);
+
+	auto MakeMesh = [this](const TCHAR* Name, UStaticMesh* Shape, USceneComponent* Parent,
+	                       FVector Loc, FRotator Rot, FVector Scale) -> UStaticMeshComponent*
+	{
+		UStaticMeshComponent* M = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		M->SetupAttachment(Parent);
+		M->SetStaticMesh(Shape);
+		M->SetRelativeLocation(Loc);
+		M->SetRelativeRotation(Rot);
+		M->SetRelativeScale3D(Scale);
+		M->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		return M;
+	};
+
+	HullMesh  = MakeMesh(TEXT("HullMesh"),  BR::Shape(TEXT("Cube")),     BodyRoot, FVector(0, 0, 10),   FRotator::ZeroRotator,    FVector(3.0f, 1.2f, 0.5f));
+	BowMesh   = MakeMesh(TEXT("BowMesh"),   BR::Shape(TEXT("Cube")),     BodyRoot, FVector(150, 0, 10), FRotator(0, 45, 0),       FVector(0.85f, 0.85f, 0.5f));
+	CabinMesh = MakeMesh(TEXT("CabinMesh"), BR::Shape(TEXT("Cube")),     BodyRoot, FVector(-60, 0, 60), FRotator::ZeroRotator,    FVector(0.9f, 0.8f, 0.5f));
+
+	TurretPivot = CreateDefaultSubobject<USceneComponent>(TEXT("TurretPivot"));
+	TurretPivot->SetupAttachment(BodyRoot);
+	TurretPivot->SetRelativeLocation(FVector(70, 0, 65));
+	TurretPivot->SetUsingAbsoluteRotation(true); // always points where the mouse is, regardless of hull
+
+	TurretMesh = MakeMesh(TEXT("TurretMesh"), BR::Shape(TEXT("Cylinder")), TurretPivot, FVector::ZeroVector,    FRotator::ZeroRotator, FVector(0.5f, 0.5f, 0.25f));
+	BarrelMesh = MakeMesh(TEXT("BarrelMesh"), BR::Shape(TEXT("Cube")),     TurretPivot, FVector(70, 0, 0),      FRotator::ZeroRotator, FVector(1.0f, 0.15f, 0.15f));
+
+	CameraArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraArm"));
+	CameraArm->SetupAttachment(RootComponent);
+	CameraArm->SetUsingAbsoluteRotation(true); // camera never spins with the boat
+	CameraArm->SetRelativeRotation(FRotator(CameraPitch, 0.f, 0.f));
+	CameraArm->TargetArmLength = CameraDistance;
+	CameraArm->bDoCollisionTest = false;
+	CameraArm->bEnableCameraLag = true;
+	CameraArm->CameraLagSpeed = 6.f;
+
+	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
+	Camera->SetupAttachment(CameraArm, USpringArmComponent::SocketName);
+	Camera->FieldOfView = 50.f;
+
+	Movement = CreateDefaultSubobject<UFloatingPawnMovement>(TEXT("Movement"));
+	Movement->Acceleration = 3500.f;
+	Movement->Deceleration = 1200.f; // boats drift a bit
+	Movement->bConstrainToPlane = true;
+	Movement->SetPlaneConstraintNormal(FVector::UpVector);
+}
+
+void ABRBoat::BeginPlay()
+{
+	Super::BeginPlay();
+	Health = Stats.MaxHealth;
+	CameraArm->SetRelativeRotation(FRotator(CameraPitch, 0.f, 0.f));
+	CameraArm->TargetArmLength = CameraDistance;
+
+	BR::Tint(HullMesh,   FLinearColor(0.35f, 0.20f, 0.10f));
+	BR::Tint(BowMesh,    FLinearColor(0.35f, 0.20f, 0.10f));
+	BR::Tint(CabinMesh,  FLinearColor(0.90f, 0.90f, 0.85f));
+	BR::Tint(TurretMesh, FLinearColor(0.40f, 0.40f, 0.45f));
+	BR::Tint(BarrelMesh, FLinearColor(0.12f, 0.12f, 0.12f));
+}
+
+void ABRBoat::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	// Wave bobbing
+	const float Time = GetWorld()->GetTimeSeconds();
+	BodyRoot->SetRelativeLocation(FVector(0, 0, FMath::Sin(Time * 2.2f) * 8.f));
+	BodyRoot->SetRelativeRotation(FRotator(FMath::Sin(Time * 1.3f) * 2.f, 0.f, FMath::Sin(Time * 1.7f) * 3.f));
+
+	InvulnTimer = FMath::Max(0.f, InvulnTimer - DeltaSeconds);
+	FireCooldown -= DeltaSeconds;
+
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	ABRGameMode* GM = GetWorld()->GetAuthGameMode<ABRGameMode>();
+	if (!PC || !GM) return;
+	const bool bPlaying = (GM->Phase == EBRPhase::Playing);
+
+	// ---- Aim: where does the mouse ray hit the water plane? ----
+	FVector RayOrigin, RayDir;
+	if (PC->DeprojectMousePositionToWorld(RayOrigin, RayDir) && RayDir.Z < -0.01f)
+	{
+		const FVector Hit = FMath::LinePlaneIntersection(RayOrigin, RayOrigin + RayDir * 200000.f, FVector::ZeroVector, FVector::UpVector);
+		FVector ToMouse = Hit - GetActorLocation();
+		ToMouse.Z = 0.f;
+		if (!ToMouse.IsNearlyZero()) AimDir = ToMouse.GetSafeNormal();
+	}
+	TurretPivot->SetWorldRotation(AimDir.Rotation());
+
+	// ---- Move: WASD / arrow keys, camera is fixed so W = up the screen ----
+	FVector In = FVector::ZeroVector;
+	if (bPlaying)
+	{
+		if (PC->IsInputKeyDown(EKeys::W) || PC->IsInputKeyDown(EKeys::Up))    In.X += 1.f;
+		if (PC->IsInputKeyDown(EKeys::S) || PC->IsInputKeyDown(EKeys::Down))  In.X -= 1.f;
+		if (PC->IsInputKeyDown(EKeys::D) || PC->IsInputKeyDown(EKeys::Right)) In.Y += 1.f;
+		if (PC->IsInputKeyDown(EKeys::A) || PC->IsInputKeyDown(EKeys::Left))  In.Y -= 1.f;
+	}
+	const FVector Wish = In.IsNearlyZero() ? FVector::ZeroVector : In.GetSafeNormal() * Stats.MoveSpeed;
+	const float Accel = Wish.IsNearlyZero() ? 1200.f : 3500.f; // boats drift a bit when you let go
+	SailVelocity = FMath::VInterpConstantTo(SailVelocity, Wish, DeltaSeconds, Accel);
+
+	if (!SailVelocity.IsNearlyZero())
+	{
+		const FVector Delta = SailVelocity * DeltaSeconds;
+		FHitResult Hit;
+		AddActorWorldOffset(Delta, true, &Hit);
+		if (Hit.IsValidBlockingHit()) // bumped an island: slide along it
+		{
+			const FVector Slide = (Delta - FVector::DotProduct(Delta, Hit.Normal) * Hit.Normal) * (1.f - Hit.Time);
+			AddActorWorldOffset(Slide, true);
+			SailVelocity = FVector::VectorPlaneProject(SailVelocity, Hit.Normal);
+		}
+	}
+
+	// Hull turns toward where we're sailing
+	if (SailVelocity.SizeSquared() > 100.f * 100.f)
+	{
+		SetActorRotation(FMath::RInterpTo(GetActorRotation(), SailVelocity.Rotation(), DeltaSeconds, 5.f));
+	}
+
+	// Stay inside the arena
+	FVector Loc = GetActorLocation();
+	if (Loc.Size2D() > ArenaRadius)
+	{
+		const FVector Clamped = Loc.GetSafeNormal2D() * ArenaRadius;
+		SetActorLocation(FVector(Clamped.X, Clamped.Y, Loc.Z));
+	}
+
+	// ---- Shoot ----
+	if (bPlaying && Health > 0.f && FireCooldown <= 0.f && PC->IsInputKeyDown(EKeys::LeftMouseButton))
+	{
+		Fire();
+		FireCooldown = 1.f / FMath::Max(0.1f, Stats.FireRate);
+	}
+}
+
+void ABRBoat::Fire()
+{
+	const FBRShotMods Mods = FBRCardLibrary::BuildShot(Hand, Stats);
+	const FVector Origin = TurretPivot->GetComponentLocation() + AimDir * 150.f;
+
+	FActorSpawnParameters Params;
+	Params.Owner = this;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	UClass* Class = ProjectileClass ? ProjectileClass.Get() : ABRProjectile::StaticClass();
+	if (ABRProjectile* P = GetWorld()->SpawnActor<ABRProjectile>(Class, Origin, AimDir.Rotation(), Params))
+	{
+		P->InitPlayerShot(Mods, this, AimDir);
+	}
+}
+
+float ABRBoat::TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser)
+{
+	if (Health <= 0.f || InvulnTimer > 0.f) return 0.f;
+
+	Health -= DamageAmount;
+	InvulnTimer = 0.35f;
+#if ENABLE_DRAW_DEBUG
+	DrawDebugString(GetWorld(), GetActorLocation() + FVector(0, 0, 200), FString::Printf(TEXT("-%d"), FMath::RoundToInt(DamageAmount)),
+	                nullptr, FColor::Red, 0.8f, false, 1.6f);
+#endif
+	if (Health <= 0.f)
+	{
+		Health = 0.f;
+		if (ABRGameMode* GM = GetWorld()->GetAuthGameMode<ABRGameMode>()) GM->OnPlayerDied();
+	}
+	return DamageAmount;
+}
+
+bool ABRBoat::AddCard(EBRCardType Card)
+{
+	if (Hand.Num() >= MaxCards) return false;
+	Hand.Add(Card);
+	return true;
+}
+
+bool ABRBoat::SwapCards(int32 A, int32 B)
+{
+	if (!Hand.IsValidIndex(A) || !Hand.IsValidIndex(B)) return false;
+	Hand.Swap(A, B);
+	return true;
+}
+
+bool ABRBoat::RemoveCard(int32 Index, EBRCardType& OutCard)
+{
+	if (!Hand.IsValidIndex(Index)) return false;
+	OutCard = Hand[Index];
+	Hand.RemoveAt(Index);
+	return true;
+}
+
+void ABRBoat::ApplyUpgrade(EBRStatUpgrade Upgrade)
+{
+	switch (Upgrade)
+	{
+	case EBRStatUpgrade::MaxHealth: Stats.MaxHealth += 25.f; Health = FMath::Min(Stats.MaxHealth, Health + 25.f); break;
+	case EBRStatUpgrade::MoveSpeed: Stats.MoveSpeed *= 1.10f; break;
+	case EBRStatUpgrade::CoinBonus: Stats.CoinMultiplier += 0.25f; break;
+	case EBRStatUpgrade::FireRate:  Stats.FireRate *= 1.12f; break;
+	}
+}
+
+void ABRBoat::ResetForRound()
+{
+	Health = FMath::Min(Stats.MaxHealth, Health + Stats.MaxHealth * 0.25f); // small heal between rounds
+	SailVelocity = FVector::ZeroVector;
+	SetActorLocation(FVector::ZeroVector);
+	FireCooldown = 0.2f;
+}
