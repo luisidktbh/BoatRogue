@@ -22,6 +22,8 @@ public:
 	bool IsSolid() const { return Type == EBRObstacleType::Island || Type == EBRObstacleType::Wreckage; }
 	EBRObstacleType GetObstacleType() const { return Type; }
 	float GetSize() const { return Size; }
+	bool IsDone() const { return bDone; } // already destroyed or sinking
+	void SinkTrash(); // slips under water and disappears; can no longer be hit
 
 	virtual void Tick(float DeltaSeconds) override;
 	virtual float TakeDamage(float DamageAmount, struct FDamageEvent const& DamageEvent,
@@ -67,6 +69,8 @@ private:
 
 	EBRObstacleType Type = EBRObstacleType::Trash;
 	float Size = 100.f;
+	bool bSinking = false;
+	float SinkDepth = 0.f;
 	int32 CoinValue = 1;
 	float BobPhase = 0.f;
 	bool bDone = false;

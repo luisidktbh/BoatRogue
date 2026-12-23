@@ -337,12 +337,13 @@ void ABRObstacle::Tick(float DeltaSeconds)
 
 	if (Type == EBRObstacleType::Trash)
 	{
+		if (bSinking) SinkDepth += 220.f * DeltaSeconds;
 		// Each group of touching pieces rides the wave as one, so stacks never come apart
 		for (int32 i = 0; i < Clusters.Num() && i < ClusterCenters.Num(); ++i)
 		{
 			const FVector World = GetActorTransform().TransformPosition(ClusterCenters[i]);
 			Clusters[i]->SetWorldLocationAndRotation(
-				FVector(World.X, World.Y, BR::WaveHeight(World.X, World.Y, Time)),
+				FVector(World.X, World.Y, BR::WaveHeight(World.X, World.Y, Time) - SinkDepth),
 				BR::WaveTilt(World.X, World.Y, Time) * GetActorQuat());
 		}
 		return;
@@ -357,6 +358,15 @@ void ABRObstacle::OnOverlap(UPrimitiveComponent*, AActor* Other, UPrimitiveCompo
 {
 	if (Type != EBRObstacleType::Mine || bDone || !Other) return;
 	if (Other->IsA<ABRBoat>() || Other->IsA<ABREnemy>()) Explode(); // anything that sails into a mine sets it off
+}
+
+void ABRObstacle::SinkTrash()
+{
+	if (Type != EBRObstacleType::Trash || bDone) return;
+	bDone = true;
+	bSinking = true;
+	Collision->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SetLifeSpan(2.f); // removes itself once it is under water
 }
 
 void ABRObstacle::Explode()
@@ -389,6 +399,7 @@ float ABRObstacle::TakeDamage(float DamageAmount, FDamageEvent const& DamageEven
 		bDone = true;
 		ABRGameMode* GM = GetWorld()->GetAuthGameMode<ABRGameMode>();
 		const int32 Got = GM ? GM->AwardCoins(CoinValue) : CoinValue;
+		if (GM) GM->OnTrashDestroyed();
 #if ENABLE_DRAW_DEBUG
 		DrawDebugString(GetWorld(), GetActorLocation() + FVector(0, 0, 120), FString::Printf(TEXT("+%d"), Got),
 		                nullptr, FColor::Yellow, 1.2f, false, 1.6f);

@@ -115,6 +115,7 @@ void ABRGameMode::StartRound(int32 N)
 
 	ClearActors();
 	if (ABRBoat* Boat = GetBoat()) Boat->ResetForRound();
+	TrashLeft = TrashPerRound + (RoundsPerExtraTrash > 0 ? Round / RoundsPerExtraTrash : 0);
 	StreamWorld(true);
 
 	// DIFFICULTY: more enemies every round (enemy health/speed/damage also scale in ABREnemy::Init)
@@ -134,6 +135,13 @@ void ABRGameMode::EndRound()
 void ABRGameMode::StartNextRound()
 {
 	if (Phase == EBRPhase::Shop) StartRound(Round + 1);
+}
+
+void ABRGameMode::OnTrashDestroyed()
+{
+	TrashLeft = FMath::Max(0, TrashLeft - 1);
+	if (TrashLeft > 0) return;
+	for (TActorIterator<ABRObstacle> It(GetWorld()); It; ++It) It->SinkTrash(); // limit reached: the rest goes under
 }
 
 void ABRGameMode::OnPlayerDied()
@@ -303,7 +311,8 @@ void ABRGameMode::LoadChunk(const FIntPoint& Coord)
 			const float Yaw = Stream.FRandRange(0.f, 360.f);
 			const int32 Seed = Stream.RandRange(0, 1000000);
 			const int32 Index = NewChunk.Items.Num();
-			ABRObstacle* O = (Gone && Gone->Contains(Index)) ? nullptr : SpawnObstacle(Type, P, R, Yaw, Seed);
+			const bool bSkip = (Gone && Gone->Contains(Index)) || (Type == EBRObstacleType::Trash && TrashLeft <= 0);
+			ABRObstacle* O = bSkip ? nullptr : SpawnObstacle(Type, P, R, Yaw, Seed);
 			NewChunk.Items.Add(O);
 			Placed.Add(FPlaced{ P, R });
 			return;

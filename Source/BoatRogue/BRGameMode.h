@@ -38,7 +38,13 @@ public:
 	// Untick this once you build your own level.
 	UPROPERTY(EditAnywhere, Category = "Tuning") bool bRemoveLevelStaticMeshes = true;
 
+	// How many trash piles can be destroyed per round. After that, the rest sinks until the next round.
+	UPROPERTY(EditAnywhere, Category = "Tuning", meta = (ClampMin = "0")) int32 TrashPerRound = 6;
+	// One extra pile is allowed every this many rounds (0 = never).
+	UPROPERTY(EditAnywhere, Category = "Tuning", meta = (ClampMin = "0")) int32 RoundsPerExtraTrash = 2;
+
 	// ---- Run state (read by the HUD) ----
+	int32 TrashLeft = 0;
 	EBRPhase Phase = EBRPhase::Playing;
 	int32 Round = 0;
 	int32 Coins = 0;
@@ -54,6 +60,7 @@ public:
 
 	// ---- Actions (called by actors / HUD) ----
 	int32 AwardCoins(int32 Base);
+	void OnTrashDestroyed();
 	void OnPlayerDied();
 	void StartNextRound();
 	void RestartRun();

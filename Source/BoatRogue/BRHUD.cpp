@@ -201,7 +201,9 @@ void ABRHUD::DrawPlayingHud(ABRGameMode* GM, ABRBoat* Boat, float S, float W, fl
 	Txt(FString::Printf(TEXT("ROUND %d"), GM->Round), BX, BY + 44.f * S, FLinearColor(1.f, 0.9f, 0.3f), 1.7f * S);
 	Txt(FString::Printf(TEXT("COINS  %d"), GM->Coins), BX, BY + 84.f * S, FLinearColor(1.f, 0.8f, 0.1f), 1.5f * S);
 	Txt(FString::Printf(TEXT("Enemies left: %d"), GM->EnemiesToSpawn + GM->CountAliveEnemies()), BX, BY + 120.f * S, FLinearColor::White, 1.1f * S);
-	Txt(FString::Printf(TEXT("Seed %d"), GM->RunSeed), BX, BY + 148.f * S, FLinearColor(0.6f, 0.6f, 0.6f), 0.9f * S);
+	Txt(GM->TrashLeft > 0 ? FString::Printf(TEXT("Trash left: %d"), GM->TrashLeft) : FString(TEXT("Trash left: 0 (back next round)")),
+	    BX, BY + 148.f * S, GM->TrashLeft > 0 ? FLinearColor::White : FLinearColor(0.6f, 0.6f, 0.6f), 1.1f * S);
+	Txt(FString::Printf(TEXT("Seed %d"), GM->RunSeed), BX, BY + 176.f * S, FLinearColor(0.6f, 0.6f, 0.6f), 0.9f * S);
 
 	if (GM->Phase == EBRPhase::Playing)
 	{

@@ -231,7 +231,7 @@ void ABRProjectile::Chain(const FVector& From, AActor* First, float Dmg, int32 J
 		for (TActorIterator<ABREnemy> It(GetWorld()); It; ++It) Consider(*It);
 		for (TActorIterator<ABRObstacle> It(GetWorld()); It; ++It)
 		{
-			if (It->GetObstacleType() == EBRObstacleType::Trash) Consider(*It); // lightning farms trash for coins
+			if (It->GetObstacleType() == EBRObstacleType::Trash && !It->IsDone()) Consider(*It); // lightning farms trash for coins
 		}
 		if (!Best) break;
 
