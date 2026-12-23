@@ -51,7 +51,7 @@ void ABRObstacle::Setup(EBRObstacleType InType, float InSize)
 	{
 	case EBRObstacleType::Island:   Custom = IslandModel;   break;
 	case EBRObstacleType::Wreckage: Custom = WreckageModel; break;
-	case EBRObstacleType::Trash:    Custom = TrashModel;    break;
+	case EBRObstacleType::Trash:    Custom = TrashModels.Num() > 0 ? TrashModels[FMath::RandRange(0, TrashModels.Num() - 1)].Get() : nullptr; break;
 	case EBRObstacleType::Mine:     Custom = MineModel;     break;
 	}
 

@@ -34,7 +34,8 @@ public:
 	// ---- Put your own 3D models here (in a Blueprint child, BP_Obstacle) ----
 	UPROPERTY(EditAnywhere, Category = "Custom Models") TObjectPtr<UStaticMesh> IslandModel;
 	UPROPERTY(EditAnywhere, Category = "Custom Models") TObjectPtr<UStaticMesh> WreckageModel;
-	UPROPERTY(EditAnywhere, Category = "Custom Models") TObjectPtr<UStaticMesh> TrashModel;
+	// Add every trash model here; each piece of trash picks one at random.
+	UPROPERTY(EditAnywhere, Category = "Custom Models") TArray<TObjectPtr<UStaticMesh>> TrashModels;
 	UPROPERTY(EditAnywhere, Category = "Custom Models") TObjectPtr<UStaticMesh> MineModel;
 	UPROPERTY(EditAnywhere, Category = "Custom Models") float CustomModelScale = 1.f;
 
