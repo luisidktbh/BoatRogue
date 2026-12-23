@@ -76,9 +76,22 @@ private:
 	void StartRound(int32 N);
 	void EndRound();
 	// ---- Endless ocean: the sea is made of square chunks, generated around the player as they sail ----
-	struct FChunk { TArray<TWeakObjectPtr<ABRObstacle>> Items; };
+	struct FSpot // one thing placed in a chunk
+	{
+		EBRObstacleType Type = EBRObstacleType::Trash;
+		FVector2D Pos = FVector2D::ZeroVector;
+		float Radius = 100.f;
+		float Yaw = 0.f;
+		int32 Seed = 0;
+		TWeakObjectPtr<ABRObstacle> Obstacle; // empty once destroyed
+	};
+	struct FChunk { TArray<FSpot> Items; };
 	TMap<FIntPoint, FChunk> Chunks;             // chunks that exist right now
-	TMap<FIntPoint, TSet<int32>> UsedUp;        // trash/mines already destroyed, so they don't come back
+	TMap<FIntPoint, TSet<int32>> UsedUp;        // mines already destroyed: gone for the whole run
+	TMap<FIntPoint, TSet<int32>> UsedTrash;     // trash already destroyed: comes back next round
+	TMap<FIntPoint, int32> ChunkRound;          // round in which a chunk was first seen (keeps its contents the same later)
+	void RefreshTrash();
+	bool IsOnScreen(const FVector& P, double Radius) const;
 	void StreamWorld(bool bLoadAll);
 	void RemoveUnseenTrash();
 	void LoadChunk(const FIntPoint& Coord);

@@ -232,7 +232,6 @@ void ABRBoat::ApplyUpgrade(EBRStatUpgrade Upgrade)
 void ABRBoat::ResetForRound()
 {
 	Health = FMath::Min(Stats.MaxHealth, Health + Stats.MaxHealth * 0.25f); // small heal between rounds
-	SailVelocity = FVector::ZeroVector;
-	SetActorLocation(FVector::ZeroVector);
+	SailVelocity = FVector::ZeroVector; // position is kept: the voyage continues where it left off
 	FireCooldown = 0.2f;
 }

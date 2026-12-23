@@ -105,6 +105,8 @@ void ABRGameMode::ClearActors()
 	for (TActorIterator<ABRProjectile> It(GetWorld()); It; ++It) It->Destroy();
 	Chunks.Reset();
 	UsedUp.Reset();
+	UsedTrash.Reset();
+	ChunkRound.Reset();
 }
 
 void ABRGameMode::StartRound(int32 N)
@@ -113,9 +115,10 @@ void ABRGameMode::StartRound(int32 N)
 	Phase = EBRPhase::Playing;
 	ShopMessage.Empty();
 
-	ClearActors();
+	if (N <= 1) ClearActors(); // later rounds continue in the same ocean
 	if (ABRBoat* Boat = GetBoat()) Boat->ResetForRound();
 	TrashLeft = TrashPerRound + (RoundsPerExtraTrash > 0 ? Round / RoundsPerExtraTrash : 0);
+	if (N > 1) RefreshTrash();
 	StreamWorld(true);
 
 	// DIFFICULTY: more enemies every round (enemy health/speed/damage also scale in ABREnemy::Init)
@@ -255,7 +258,8 @@ void ABRGameMode::StreamWorld(bool bLoadAll)
 		const FChunk Old = Chunks[Coord];
 		for (int32 i = 0; i < Old.Items.Num(); ++i)
 		{
-			if (ABRObstacle* O = Old.Items[i].Get()) O->Destroy();
+			if (ABRObstacle* O = Old.Items[i].Obstacle.Get()) O->Destroy();
+			else if (Old.Items[i].Type == EBRObstacleType::Trash) UsedTrash.FindOrAdd(Coord).Add(i);
 			else UsedUp.FindOrAdd(Coord).Add(i);
 		}
 		Chunks.Remove(Coord);
@@ -277,51 +281,65 @@ void ABRGameMode::StreamWorld(bool bLoadAll)
 	}
 }
 
+bool ABRGameMode::IsOnScreen(const FVector& P, double Radius) const
+{
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	int32 ViewW = 0, ViewH = 0;
+	if (PC) PC->GetViewportSize(ViewW, ViewH);
+	if (ViewW <= 0 || ViewH <= 0) return true; // can't tell, so change nothing
+
+	// Check the middle and the four sides, so something peeking in at the edge still counts as seen
+	const double R = Radius + 60.0;
+	const FVector Points[5] = { P, P + FVector(R, 0, 0), P - FVector(R, 0, 0), P + FVector(0, R, 0), P - FVector(0, R, 0) };
+	for (const FVector& Point : Points)
+	{
+		FVector2D Screen;
+		if (PC->ProjectWorldLocationToScreen(Point, Screen) &&
+		    Screen.X >= 0.0 && Screen.X <= ViewW && Screen.Y >= 0.0 && Screen.Y <= ViewH) return true;
+	}
+	return false;
+}
+
 // The round's trash limit is reached: remove every pile the player can't see.
 // Piles still on screen stay (and can still be hit) until they leave the screen.
 void ABRGameMode::RemoveUnseenTrash()
 {
-	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
-	if (!PC) return;
-	int32 ViewW = 0, ViewH = 0;
-	PC->GetViewportSize(ViewW, ViewH);
-	if (ViewW <= 0 || ViewH <= 0) return;
-
 	TArray<ABRObstacle*> Unseen;
 	for (TActorIterator<ABRObstacle> It(GetWorld()); It; ++It)
 	{
-		if (It->GetObstacleType() != EBRObstacleType::Trash) continue;
-
-		// Check the middle and the four sides, so a pile peeking in at the edge still counts as seen
-		const FVector P = It->GetActorLocation();
-		const double R = It->GetSize() + 60.0;
-		const FVector Points[5] = { P, P + FVector(R, 0, 0), P - FVector(R, 0, 0), P + FVector(0, R, 0), P - FVector(0, R, 0) };
-		bool bSeen = false;
-		for (const FVector& Point : Points)
-		{
-			FVector2D Screen;
-			if (PC->ProjectWorldLocationToScreen(Point, Screen) &&
-			    Screen.X >= 0.0 && Screen.X <= ViewW && Screen.Y >= 0.0 && Screen.Y <= ViewH)
-			{
-				bSeen = true;
-				break;
-			}
-		}
-		if (!bSeen) Unseen.Add(*It);
+		if (It->GetObstacleType() == EBRObstacleType::Trash && !IsOnScreen(It->GetActorLocation(), It->GetSize())) Unseen.Add(*It);
 	}
 	for (ABRObstacle* O : Unseen) O->Destroy();
 }
 
+// A new round begins: missing trash comes back, but only where the player can't see it appear.
+// Everything else in the ocean is left exactly as it was.
+void ABRGameMode::RefreshTrash()
+{
+	UsedTrash.Reset(); // chunks that are far away right now get their trash back when they load again
+	for (TPair<FIntPoint, FChunk>& C : Chunks)
+	{
+		for (FSpot& Spot : C.Value.Items)
+		{
+			if (Spot.Type != EBRObstacleType::Trash || Spot.Obstacle.IsValid()) continue;
+			if (IsOnScreen(FVector(Spot.Pos.X, Spot.Pos.Y, 0.0), Spot.Radius)) continue;
+			Spot.Obstacle = SpawnObstacle(Spot.Type, Spot.Pos, Spot.Radius, Spot.Yaw, Spot.Seed + Round * 7919); // a different-looking pile
+		}
+	}
+}
+
 void ABRGameMode::LoadChunk(const FIntPoint& Coord)
 {
-	// Same run + round + place = same contents, so sailing back shows the same islands
-	const uint32 Hash = HashCombine(HashCombine(GetTypeHash(RunSeed), GetTypeHash(Round)), GetTypeHash(Coord));
+	// Same run + place = same contents, so sailing back shows the same islands, even rounds later
+	const int32 FirstRound = ChunkRound.FindOrAdd(Coord, Round);
+	const uint32 Hash = HashCombine(GetTypeHash(RunSeed), GetTypeHash(Coord));
 	FRandomStream Stream(static_cast<int32>(Hash & 0x7fffffff));
 
 	struct FPlaced { FVector2D Pos; float Radius; };
 	TArray<FPlaced> Placed;
 	FChunk NewChunk;
 	const TSet<int32>* Gone = UsedUp.Find(Coord);
+	const TSet<int32>* GoneTrash = UsedTrash.Find(Coord);
 
 	auto TryPlace = [&](EBRObstacleType Type, float MinSize, float MaxSize, float Margin)
 	{
@@ -345,9 +363,13 @@ void ABRGameMode::LoadChunk(const FIntPoint& Coord)
 			const float Yaw = Stream.FRandRange(0.f, 360.f);
 			const int32 Seed = Stream.RandRange(0, 1000000);
 			const int32 Index = NewChunk.Items.Num();
-			const bool bSkip = (Gone && Gone->Contains(Index)) || (Type == EBRObstacleType::Trash && TrashLeft <= 0);
-			ABRObstacle* O = bSkip ? nullptr : SpawnObstacle(Type, P, R, Yaw, Seed);
-			NewChunk.Items.Add(O);
+			const bool bTrash = (Type == EBRObstacleType::Trash);
+			const bool bSkip = bTrash ? (TrashLeft <= 0 || (GoneTrash && GoneTrash->Contains(Index)))
+			                          : (Gone && Gone->Contains(Index));
+			FSpot Spot;
+			Spot.Type = Type; Spot.Pos = P; Spot.Radius = R; Spot.Yaw = Yaw; Spot.Seed = Seed;
+			if (!bSkip) Spot.Obstacle = SpawnObstacle(Type, P, R, Yaw, Seed);
+			NewChunk.Items.Add(Spot);
 			Placed.Add(FPlaced{ P, R });
 			return;
 		}
@@ -357,7 +379,7 @@ void ABRGameMode::LoadChunk(const FIntPoint& Coord)
 	const int32 Islands = Stream.RandRange(0, 2);
 	const int32 Wrecks  = Stream.RandRange(0, 3);
 	const int32 Piles   = Stream.RandRange(1, 2);
-	const int32 Mines   = Stream.RandRange(0, FMath::Min(4, 1 + Round / 3)); // more mines in later rounds
+	const int32 Mines   = Stream.RandRange(0, FMath::Min(4, 1 + FirstRound / 3)); // areas discovered in later rounds have more mines
 
 	for (int32 i = 0; i < Islands; ++i) TryPlace(EBRObstacleType::Island,   350.f, 800.f, 350.f);
 	for (int32 i = 0; i < Wrecks;  ++i) TryPlace(EBRObstacleType::Wreckage, 110.f, 190.f, 250.f);
