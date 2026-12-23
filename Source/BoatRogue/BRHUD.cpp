@@ -5,6 +5,9 @@
 #include "BRCardLibrary.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
+#include "CanvasTypes.h"
+#include "Math/TranslationMatrix.h"
+#include "Math/RotationMatrix.h"
 #include "GameFramework/PlayerController.h"
 
 // ---------------------------------------------------------------- helpers
@@ -80,10 +83,18 @@ void ABRHUD::DrawHUD()
 	const float H = Canvas->SizeY;
 	const float S = FMath::Max(0.5f, H / 1080.f); // everything scales with screen height
 
+	if (GM->Phase != LastPhase)
+	{
+		DragIndex = -1;
+		CardPos.Reset();
+		LastPhase = GM->Phase;
+	}
+
 	DrawPlayingHud(GM, Boat, S, W, H);
-	if (GM->Phase != EBRPhase::Shop) { DragIndex = -1; CardPos.Reset(); }
 	if (GM->Phase == EBRPhase::Shop) DrawShop(GM, Boat, S, W, H);
 	else if (GM->Phase == EBRPhase::GameOver) DrawGameOver(GM, S, W, H);
+
+	if (GM->Phase != EBRPhase::GameOver) DrawHeldCard(Boat, S);
 }
 
 void ABRHUD::DrawPlayingHud(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H)
@@ -107,26 +118,17 @@ void ABRHUD::DrawPlayingHud(ABRGameMode* GM, ABRBoat* Boat, float S, float W, fl
 		    20.f * S, H - 40.f * S, FLinearColor(0.85f, 0.85f, 0.85f), 1.0f * S);
 	}
 
-	// Card hand (read left -> right: that is the order your shot is built in)
-	const float CW = 150.f * S, CH = 84.f * S, Gap = 12.f * S;
-	const float Total = ABRBoat::MaxCards * CW + (ABRBoat::MaxCards - 1) * Gap;
-	const float X0 = (W - Total) * 0.5f;
-	const float Y0 = H - CH - 70.f * S;
-	TxtCentered(TEXT("YOUR CARDS (order matters)"), W * 0.5f, Y0 - 26.f * S, FLinearColor(1.f, 1.f, 1.f, 0.8f), 1.0f * S);
-	for (int32 i = 0; i < ABRBoat::MaxCards; ++i)
+	// Card hand (read left -> right: that is the order your shot is built in). Drag to reorder.
+	if (GM->Phase == EBRPhase::Playing)
 	{
-		const float X = X0 + i * (CW + Gap);
-		if (Boat->Hand.IsValidIndex(i))
-		{
-			const FBRCardDef& D = FBRCardLibrary::Get(Boat->Hand[i]);
-			Panel(X, Y0, CW, CH, D.Color * 0.6f, FLinearColor::Black, 3.f * S);
-			Txt(D.Name, X + 8.f * S, Y0 + 10.f * S, FLinearColor::White, 1.1f * S);
-			Txt(FString::Printf(TEXT("Slot %d"), i + 1), X + 8.f * S, Y0 + CH - 28.f * S, FLinearColor(1.f, 1.f, 1.f, 0.7f), 0.9f * S);
-		}
-		else
-		{
-			Panel(X, Y0, CW, CH, FLinearColor(0.f, 0.f, 0.f, 0.35f), FLinearColor(1.f, 1.f, 1.f, 0.15f), 2.f * S);
-		}
+		const float CW = 150.f * S, CH = 84.f * S, Gap = 12.f * S;
+		const float Total = ABRBoat::MaxCards * CW + (ABRBoat::MaxCards - 1) * Gap;
+		HandX = (W - Total) * 0.5f;
+		HandY = H - CH - 70.f * S;
+		CardW = CW; CardH = CH; CardGap = Gap;
+		SellY = HandY + CH; SellH = 60.f * S; // no selling mid-round; this is just the drop margin
+		TxtCentered(TEXT("YOUR CARDS (drag to reorder)"), W * 0.5f, HandY - 26.f * S, FLinearColor(1.f, 1.f, 1.f, 0.8f), 1.0f * S);
+		DrawHand(GM, Boat, S);
 	}
 }
 
@@ -177,39 +179,8 @@ void ABRHUD::DrawShop(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H)
 	const float CX0 = (W - CTotal) * 0.5f;
 	const float SY = HY + CH + 12.f * S, SH = 52.f * S;
 	HandX = CX0; HandY = HY; CardW = CW; CardH = CH; CardGap = CGap; SellY = SY; SellH = SH;
-
-	const int32 N = Boat->Hand.Num();
-	if (DragIndex >= N) DragIndex = -1;
-	auto SlotPos = [&](int32 SlotIdx) { return FVector2D(CX0 + SlotIdx * (CW + CGap), HY); };
-	while (CardPos.Num() < N) CardPos.Add(SlotPos(CardPos.Num()));
-	if (CardPos.Num() > N) CardPos.SetNum(N);
-
-	// Empty slots
-	for (int32 i = N; i < ABRBoat::MaxCards; ++i)
-	{
-		const float X = CX0 + i * (CW + CGap);
-		Panel(X, HY, CW, CH, FLinearColor(0.f, 0.f, 0.f, 0.4f), FLinearColor(1.f, 1.f, 1.f, 0.2f), 2.f * S);
-		TxtCentered(TEXT("empty"), X + CW * 0.5f, HY + CH * 0.4f, FLinearColor(1.f, 1.f, 1.f, 0.4f), 1.1f * S);
-	}
-
-	// The order the hand WOULD have if you let go right now
+	const TArray<int32> Order = DrawHand(GM, Boat, S);
 	const bool bSelling = DragIndex >= 0 && OverSellBar();
-	TArray<int32> Order;
-	for (int32 i = 0; i < N; ++i) { if (i != DragIndex) Order.Add(i); }
-	if (DragIndex >= 0 && !bSelling) Order.Insert(DragIndex, DropSlot(N));
-
-	// Cards at rest glide toward their slot
-	const float Dt = GetWorld()->GetDeltaSeconds();
-	for (int32 Place = 0; Place < Order.Num(); ++Place)
-	{
-		const int32 i = Order[Place];
-		if (i == DragIndex) continue;
-		CardPos[i] = FMath::Vector2DInterpTo(CardPos[i], SlotPos(Place), Dt, 18.f);
-		const FBRCardDef& D = FBRCardLibrary::Get(Boat->Hand[i]);
-		const bool bOver = DragIndex < 0 && Hover(CardPos[i].X, CardPos[i].Y, CW, CH);
-		DrawCardFace(CardPos[i].X, CardPos[i].Y - (bOver ? 8.f * S : 0.f), CW, CH, D, S, false, bOver,
-		             FString::Printf(TEXT("Slot %d"), Place + 1), FLinearColor(0.6f, 0.9f, 1.f), false);
-	}
 
 	// ---- Sell bar ----
 	const FLinearColor SellFill = bSelling ? FLinearColor(0.8f, 0.2f, 0.2f)
@@ -246,17 +217,6 @@ void ABRHUD::DrawShop(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H)
 		Txt(TEXT("Shot:  ") + Describe(M.Out), CX0, PY, PCol, 1.0f * S);
 	}
 
-	// ---- The held card follows the mouse, drawn last so it is on top ----
-	if (DragIndex >= 0)
-	{
-		CardPos[DragIndex] = FVector2D(MouseX, MouseY) - DragOffset;
-		const float Lift = 1.08f;
-		const FVector2D P = CardPos[DragIndex] - FVector2D(CW, CH) * ((Lift - 1.f) * 0.5f);
-		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), P.X + 14.f * S, P.Y + 18.f * S, CW * Lift, CH * Lift); // shadow
-		DrawCardFace(P.X, P.Y, CW * Lift, CH * Lift, FBRCardLibrary::Get(Boat->Hand[DragIndex]), S * Lift, true, false,
-		             FString(), FLinearColor::White, false);
-	}
-
 	if (!GM->ShopMessage.IsEmpty())
 	{
 		TxtCentered(GM->ShopMessage, W * 0.5f, H - 50.f * S, FLinearColor(1.f, 1.f, 0.6f), 1.3f * S);
@@ -273,6 +233,100 @@ void ABRHUD::DrawGameOver(ABRGameMode* GM, float S, float W, float H)
 	Panel(BX, BY, BW, BH, Hover(BX, BY, BW, BH) ? FLinearColor(0.2f, 0.65f, 0.25f) : FLinearColor(0.12f, 0.5f, 0.18f), FLinearColor::White, 2.f * S);
 	TxtCentered(TEXT("TRY AGAIN  (R)"), BX + BW * 0.5f, BY + 16.f * S, FLinearColor::White, 1.4f * S);
 	AddButton(BX, BY, BW, BH, EBRHudAction::Restart, 0);
+}
+
+// ---------------------------------------------------------------- the hand
+
+void ABRHUD::DrawHandCard(float X, float Y, EBRCardType Card, int32 Slot, float S, bool bShop, bool bHover, bool bHeld)
+{
+	const FBRCardDef& D = FBRCardLibrary::Get(Card);
+	const float Lift = bHeld ? 1.08f : 1.f;
+	const float W = CardW * Lift, H = CardH * Lift;
+	const FString Footer = Slot >= 0 ? FString::Printf(TEXT("Slot %d"), Slot + 1) : FString();
+
+	if (bShop)
+	{
+		DrawCardFace(X, Y, W, H, D, S * Lift, bHeld, bHover, Footer, FLinearColor(0.6f, 0.9f, 1.f), false);
+	}
+	else // small card used during a round
+	{
+		const FLinearColor Border = bHeld ? FLinearColor(1.f, 0.9f, 0.2f) : (bHover ? FLinearColor::White : FLinearColor::Black);
+		Panel(X, Y, W, H, D.Color * 0.6f, Border, 3.f * S);
+		Txt(D.Name, X + 8.f * S, Y + 10.f * S, FLinearColor::White, 1.1f * S * Lift);
+		if (!Footer.IsEmpty()) Txt(Footer, X + 8.f * S, Y + H - 28.f * S, FLinearColor(1.f, 1.f, 1.f, 0.7f), 0.9f * S);
+	}
+}
+
+TArray<int32> ABRHUD::DrawHand(ABRGameMode* GM, ABRBoat* Boat, float S)
+{
+	const bool bShop = GM->Phase == EBRPhase::Shop;
+	const int32 N = Boat->Hand.Num();
+	if (DragIndex >= N) DragIndex = -1;
+
+	auto SlotPos = [this](int32 SlotIdx) { return FVector2D(HandX + SlotIdx * (CardW + CardGap), HandY); };
+	while (CardPos.Num() < N) CardPos.Add(SlotPos(CardPos.Num()));
+	if (CardPos.Num() > N) CardPos.SetNum(N);
+
+	// Empty slots
+	for (int32 i = N; i < ABRBoat::MaxCards; ++i)
+	{
+		const FVector2D P = SlotPos(i);
+		Panel(P.X, P.Y, CardW, CardH, FLinearColor(0.f, 0.f, 0.f, 0.35f), FLinearColor(1.f, 1.f, 1.f, 0.15f), 2.f * S);
+	}
+
+	// The order the hand WOULD have if you let go right now
+	TArray<int32> Order;
+	for (int32 i = 0; i < N; ++i) { if (i != DragIndex) Order.Add(i); }
+	if (DragIndex >= 0 && !(bShop && OverSellBar())) Order.Insert(DragIndex, DropSlot(N));
+
+	// Cards at rest glide toward their slot
+	const float Dt = GetWorld()->GetDeltaSeconds();
+	for (int32 Place = 0; Place < Order.Num(); ++Place)
+	{
+		const int32 i = Order[Place];
+		if (i == DragIndex) continue;
+		CardPos[i] = FMath::Vector2DInterpTo(CardPos[i], SlotPos(Place), Dt, 18.f);
+		const bool bOver = DragIndex < 0 && Hover(CardPos[i].X, CardPos[i].Y, CardW, CardH);
+		DrawHandCard(CardPos[i].X, CardPos[i].Y - (bOver ? 8.f * S : 0.f), Boat->Hand[i], Place, S, bShop, bOver, false);
+	}
+	return Order;
+}
+
+void ABRHUD::DrawHeldCard(ABRBoat* Boat, float S)
+{
+	if (DragIndex < 0 || !Boat->Hand.IsValidIndex(DragIndex) || !CardPos.IsValidIndex(DragIndex) || !Canvas || !Canvas->Canvas) return;
+
+	const float Dt = FMath::Max(GetWorld()->GetDeltaSeconds(), 0.001f);
+
+	// Trail slightly behind the mouse, and lean into the direction of movement
+	HeldPos = FMath::Vector2DInterpTo(HeldPos, FVector2D(MouseX, MouseY) - DragOffset, Dt, 28.f);
+	const float Speed = (MouseX - LastMouseX) / Dt; // pixels per second, sideways
+	LastMouseX = MouseX;
+	HeldTilt = FMath::FInterpTo(HeldTilt, FMath::Clamp(Speed * 0.012f, -25.f, 25.f), Dt, 10.f);
+	CardPos[DragIndex] = HeldPos;
+
+	// Rotate the whole card (art and text) around its middle
+	const FVector Middle(HeldPos.X + CardW * 0.5f, HeldPos.Y + CardH * 0.5f, 0.0);
+	Canvas->Canvas->PushRelativeTransform(FTranslationMatrix(-Middle) * FRotationMatrix(FRotator(0.f, HeldTilt, 0.f)) * FTranslationMatrix(Middle));
+
+	const FVector2D P = HeldPos - FVector2D(CardW, CardH) * 0.04f;
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), P.X + 14.f * S, P.Y + 18.f * S, CardW * 1.08f, CardH * 1.08f); // shadow
+	const bool bShop = CardH > 120.f * S;
+	DrawHandCard(P.X, P.Y, Boat->Hand[DragIndex], -1, S, bShop, false, true);
+
+	Canvas->Canvas->PopTransform();
+}
+
+bool ABRHUD::IsUsingCards() const
+{
+	if (DragIndex >= 0) return true;
+	float X = 0.f, Y = 0.f;
+	if (!PlayerOwner || !PlayerOwner->GetMousePosition(X, Y)) return false;
+	for (const FVector2D& P : CardPos)
+	{
+		if (X >= P.X && X <= P.X + CardW && Y >= P.Y - 8.f && Y <= P.Y + CardH) return true;
+	}
+	return false;
 }
 
 // ---------------------------------------------------------------- clicks and dragging
@@ -296,7 +350,7 @@ void ABRHUD::HandleClick(float X, float Y)
 	if (!GM) return;
 
 	// Picking up a card?
-	if (GM->Phase == EBRPhase::Shop)
+	if (GM->Phase != EBRPhase::GameOver)
 	{
 		for (int32 i = 0; i < CardPos.Num(); ++i)
 		{
@@ -304,6 +358,9 @@ void ABRHUD::HandleClick(float X, float Y)
 			{
 				DragIndex = i;
 				DragOffset = FVector2D(X, Y) - CardPos[i];
+				HeldPos = CardPos[i];
+				HeldTilt = 0.f;
+				LastMouseX = X;
 				return;
 			}
 		}
@@ -331,7 +388,7 @@ void ABRHUD::HandleRelease(float X, float Y)
 	if (GM && CardPos.IsValidIndex(From))
 	{
 		MouseX = X; MouseY = Y;
-		if (OverSellBar())
+		if (GM->Phase == EBRPhase::Shop && OverSellBar())
 		{
 			GM->SellCard(From);
 			CardPos.RemoveAt(From);

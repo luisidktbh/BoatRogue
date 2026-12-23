@@ -55,8 +55,9 @@ private:
 	void BuildPile(int32 InSeed);
 
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PileMeshes;
-	struct FPieceBase { FVector Location = FVector::ZeroVector; float Yaw = 0.f; float Bob = 0.f; };
-	TArray<FPieceBase> PieceBases; // resting position of each piece in the pile
+	// Pieces that touch each other are grouped, and each group rides the waves as one
+	UPROPERTY() TArray<TObjectPtr<USceneComponent>> Clusters;
+	TArray<FVector> ClusterCenters; // relative to this actor
 
 	UPROPERTY() TObjectPtr<UStaticMesh> ShapeSphere;
 	UPROPERTY() TObjectPtr<UStaticMesh> ShapeCube;

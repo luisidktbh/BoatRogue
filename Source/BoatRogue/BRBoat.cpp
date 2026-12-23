@@ -3,6 +3,8 @@
 #include "BRGameMode.h"
 #include "BRProjectile.h"
 #include "BRCardLibrary.h"
+#include "BRHUD.h"
+#include "BRWaves.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -91,10 +93,11 @@ void ABRBoat::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	// Wave bobbing
+	// Ride the waves
 	const float Time = GetWorld()->GetTimeSeconds();
-	BodyRoot->SetRelativeLocation(FVector(0, 0, FMath::Sin(Time * 2.2f) * 8.f));
-	BodyRoot->SetRelativeRotation(FRotator(FMath::Sin(Time * 1.3f) * 2.f, 0.f, FMath::Sin(Time * 1.7f) * 3.f));
+	const FVector Here = GetActorLocation();
+	BodyRoot->SetRelativeLocation(FVector(0.f, 0.f, BR::WaveHeight(Here.X, Here.Y, Time)));
+	BodyRoot->SetWorldRotation(BR::WaveTilt(Here.X, Here.Y, Time) * GetActorQuat());
 
 	InvulnTimer = FMath::Max(0.f, InvulnTimer - DeltaSeconds);
 	FireCooldown -= DeltaSeconds;
@@ -164,7 +167,10 @@ void ABRBoat::Tick(float DeltaSeconds)
 	}
 
 	// ---- Shoot ----
-	if (bPlaying && Health > 0.f && FireCooldown <= 0.f && PC->IsInputKeyDown(EKeys::LeftMouseButton))
+	// Don't shoot while the mouse is busy with the cards
+	const ABRHUD* Hud = Cast<ABRHUD>(PC->GetHUD());
+	const bool bOnCards = Hud && Hud->IsUsingCards();
+	if (bPlaying && !bOnCards && Health > 0.f && FireCooldown <= 0.f && PC->IsInputKeyDown(EKeys::LeftMouseButton))
 	{
 		Fire();
 		FireCooldown = 1.f / FMath::Max(0.1f, Stats.FireRate);

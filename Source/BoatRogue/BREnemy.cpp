@@ -3,6 +3,7 @@
 #include "BRBoat.h"
 #include "BRGameMode.h"
 #include "BRProjectile.h"
+#include "BRWaves.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/FloatingPawnMovement.h"
@@ -28,11 +29,13 @@ ABREnemy::ABREnemy()
 	ShapeCylinder = BR::Shape(TEXT("Cylinder"));
 
 	BodyMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BodyMesh"));
-	BodyMesh->SetupAttachment(RootComponent);
+	Visual = CreateDefaultSubobject<USceneComponent>(TEXT("Visual"));
+	Visual->SetupAttachment(RootComponent);
+	BodyMesh->SetupAttachment(Visual);
 	BodyMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
 	DetailMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("DetailMesh"));
-	DetailMesh->SetupAttachment(RootComponent);
+	DetailMesh->SetupAttachment(Visual);
 	DetailMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
 	Movement = CreateDefaultSubobject<UFloatingPawnMovement>(TEXT("Movement"));
@@ -106,6 +109,11 @@ void ABREnemy::Init(EBREnemyType InType, int32 Round)
 void ABREnemy::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+
+	const float Time = GetWorld()->GetTimeSeconds();
+	const FVector Here = GetActorLocation();
+	Visual->SetRelativeLocation(FVector(0.f, 0.f, BR::WaveHeight(Here.X, Here.Y, Time)));
+	Visual->SetWorldRotation(BR::WaveTilt(Here.X, Here.Y, Time) * GetActorQuat());
 
 	ABRBoat* Boat = Cast<ABRBoat>(UGameplayStatics::GetPlayerPawn(this, 0));
 	ABRGameMode* GM = GetWorld()->GetAuthGameMode<ABRGameMode>();

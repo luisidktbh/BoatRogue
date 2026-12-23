@@ -3,6 +3,8 @@
 #include "BRBoat.h"
 #include "BREnemy.h"
 #include "BRGameMode.h"
+#include "BRWaves.h"
+#include "StaticMeshResources.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
@@ -128,6 +130,99 @@ void ABRObstacle::Setup(EBRObstacleType InType, float InSize, int32 InSeed)
 	}
 }
 
+namespace
+{
+	const float PileCell = 6.f; // resolution of the stacking check, in game units
+
+	struct FCellSpan { float Lo = 0.f; float Hi = 0.f; }; // lowest and highest point of a piece above one grid cell
+
+	// The real triangles of a mesh. Falls back to its bounding box if the data isn't readable.
+	// (For packaged/mobile builds tick "Allow CPU Access" on the trash meshes.)
+	void GetTriangles(UStaticMesh* Mesh, TArray<FVector>& Verts, TArray<int32>& Indices)
+	{
+		const FStaticMeshRenderData* Data = Mesh->GetRenderData();
+		if ((GIsEditor || Mesh->bAllowCPUAccess) && Data && Data->LODResources.Num() > 0)
+		{
+			const FStaticMeshLODResources& Lod = Data->LODResources[0];
+			const FPositionVertexBuffer& Positions = Lod.VertexBuffers.PositionVertexBuffer;
+			for (uint32 i = 0; i < Positions.GetNumVertices(); ++i) Verts.Add(FVector(Positions.VertexPosition(i)));
+			const FIndexArrayView View = Lod.IndexBuffer.GetArrayView();
+			for (int32 i = 0; i < View.Num(); ++i) Indices.Add(int32(View[i]));
+			if (Verts.Num() > 0 && Indices.Num() >= 3) return;
+			Verts.Reset();
+			Indices.Reset();
+		}
+		const FBoxSphereBounds B = Mesh->GetBounds();
+		for (int32 i = 0; i < 8; ++i)
+		{
+			Verts.Add(B.Origin + FVector((i & 1) ? B.BoxExtent.X : -B.BoxExtent.X,
+			                             (i & 2) ? B.BoxExtent.Y : -B.BoxExtent.Y,
+			                             (i & 4) ? B.BoxExtent.Z : -B.BoxExtent.Z));
+		}
+		const int32 Faces[36] = { 0,1,3, 0,3,2,  4,6,7, 4,7,5,  0,4,5, 0,5,1,  2,3,7, 2,7,6,  0,2,6, 0,6,4,  1,5,7, 1,7,3 };
+		Indices.Append(Faces, 36);
+	}
+
+	void AddSample(TMap<FIntPoint, FCellSpan>& Cells, const FIntPoint& Key, float Z)
+	{
+		if (FCellSpan* Found = Cells.Find(Key))
+		{
+			Found->Lo = FMath::Min(Found->Lo, Z);
+			Found->Hi = FMath::Max(Found->Hi, Z);
+		}
+		else
+		{
+			Cells.Add(Key, FCellSpan{ Z, Z });
+		}
+	}
+
+	// Turns a posed mesh into a small height map: for each cell, its underside and its top
+	void Rasterize(const TArray<FVector>& V, const TArray<int32>& I, TMap<FIntPoint, FCellSpan>& Cells)
+	{
+		auto CellOf = [](double X) { return FMath::FloorToInt(float(X) / PileCell); };
+
+		for (int32 t = 0; t + 2 < I.Num(); t += 3)
+		{
+			const FVector P[3] = { V[I[t]], V[I[t + 1]], V[I[t + 2]] };
+
+			// Edges (catches thin things like planks and bottle necks)
+			for (int32 e = 0; e < 3; ++e)
+			{
+				const FVector A = P[e];
+				const FVector B = P[(e + 1) % 3];
+				const int32 Steps = FMath::Max(1, FMath::CeilToInt(float(FVector::Dist2D(A, B)) / (PileCell * 0.5f)));
+				for (int32 s = 0; s <= Steps; ++s)
+				{
+					const FVector Q = FMath::Lerp(A, B, double(s) / Steps);
+					AddSample(Cells, FIntPoint(CellOf(Q.X), CellOf(Q.Y)), float(Q.Z));
+				}
+			}
+
+			// Inside of the triangle
+			const double Den = (P[1].Y - P[2].Y) * (P[0].X - P[2].X) + (P[2].X - P[1].X) * (P[0].Y - P[2].Y);
+			if (FMath::Abs(Den) < 0.001) continue; // seen edge-on
+
+			const int32 X0 = CellOf(FMath::Min3(P[0].X, P[1].X, P[2].X));
+			const int32 X1 = CellOf(FMath::Max3(P[0].X, P[1].X, P[2].X));
+			const int32 Y0 = CellOf(FMath::Min3(P[0].Y, P[1].Y, P[2].Y));
+			const int32 Y1 = CellOf(FMath::Max3(P[0].Y, P[1].Y, P[2].Y));
+			for (int32 x = X0; x <= X1; ++x)
+			{
+				for (int32 y = Y0; y <= Y1; ++y)
+				{
+					const double CX = (x + 0.5) * PileCell;
+					const double CY = (y + 0.5) * PileCell;
+					const double W0 = ((P[1].Y - P[2].Y) * (CX - P[2].X) + (P[2].X - P[1].X) * (CY - P[2].Y)) / Den;
+					const double W1 = ((P[2].Y - P[0].Y) * (CX - P[2].X) + (P[0].X - P[2].X) * (CY - P[2].Y)) / Den;
+					const double W2 = 1.0 - W0 - W1;
+					if (W0 < -0.01 || W1 < -0.01 || W2 < -0.01) continue;
+					AddSample(Cells, FIntPoint(x, y), float(W0 * P[0].Z + W1 * P[1].Z + W2 * P[2].Z));
+				}
+			}
+		}
+	}
+}
+
 // Builds one pile of trash out of several pieces. Pieces settle in a natural heap: some float
 // alone, some rest on top of others. A single hit on any piece pops the whole pile.
 void ABRObstacle::BuildPile(int32 InSeed)
@@ -201,99 +296,191 @@ void ABRObstacle::BuildPile(int32 InSeed)
 	for (int32 i = 0; i < Count; ++i) Chosen.Add(Palette[S.RandRange(0, Palette.Num() - 1)]);
 	Chosen.Sort([](const FItem& A, const FItem& B) { return A.Radius > B.Radius; });
 
-	// ---- 3. Float them next to each other ----
-	// Every piece sits in the water on its own (no stacking), never overlapping another one,
-	// and stays inside the pile's circle so neighbouring piles can't run into each other.
-	struct FFootprint { FVector2D C; float Radius; };
-	TArray<FFootprint> Done;
+	// ---- 3. Drop them into the sea, one after another ----
+	// Every piece is lowered until its real shape touches either the water or whatever is already
+	// there. So pieces rest ON each other: no floating in mid-air and no sinking into each other.
+	struct FTop { float Z = 0.f; int32 Owner = 0; };
+	TMap<FIntPoint, FTop> PileTop;
 
-	const float WaterZ = -5.f; // height of the ocean plane (see ABRGameMode::SpawnOcean)
+	struct FPlacedPiece
+	{
+		UStaticMesh* Mesh = nullptr;
+		FVector Location = FVector::ZeroVector;
+		FRotator Rotation = FRotator::ZeroRotator;
+		FVector Scale = FVector::OneVector;
+		FVector2D Spot = FVector2D::ZeroVector;
+		bool bTint = false;
+		int32 Group = 0;
+	};
+	TArray<FPlacedPiece> Pieces;
+
+	const float WaterZ = -5.f; // flat sea level
+	CoinValue = 0;
+
+	for (const FItem& It : Chosen)
+	{
+		TArray<FVector> Raw;
+		TArray<int32> Indices;
+		GetTriangles(It.Mesh, Raw, Indices);
+
+		const FRotator Rot(S.FRandRange(-4.f, 4.f), S.FRandRange(0.f, 360.f), S.FRandRange(-4.f, 4.f));
+		TArray<FVector> Posed;
+		float Reach = 0.f;
+		for (const FVector& P : Raw)
+		{
+			const FVector Q = Rot.RotateVector(P * It.Scale - It.Center);
+			Reach = FMath::Max(Reach, float(Q.Size2D()));
+			Posed.Add(Q);
+		}
+
+		TMap<FIntPoint, FCellSpan> Shape;
+		Rasterize(Posed, Indices, Shape);
+
+		const float FloatZ = WaterZ + FMath::Max(3.f, It.HalfH * 0.3f); // about a third under water
+
+		for (int32 Try = 0; Try < 30; ++Try)
+		{
+			FVector2D Spot(0.0, 0.0);
+			if (Pieces.Num() > 0 && S.FRand() < 0.55f) // aim next to (or onto) a piece that's already there
+			{
+				const FVector2D Near = Pieces[S.RandRange(0, Pieces.Num() - 1)].Spot;
+				Spot = Near + FVector2D(S.FRandRange(-Reach, Reach), S.FRandRange(-Reach, Reach));
+			}
+			else
+			{
+				const float A = S.FRandRange(0.f, 2.f * PI);
+				const float D = FMath::Sqrt(S.FRand()) * FMath::Max(0.f, Size - Reach);
+				Spot = FVector2D(FMath::Cos(A) * D, FMath::Sin(A) * D);
+			}
+			if (Spot.Size() + Reach * 0.6f > Size) continue; // stay inside this pile's circle
+
+			// Snap to the grid so cells line up
+			const FIntPoint Offset(FMath::RoundToInt(float(Spot.X) / PileCell), FMath::RoundToInt(float(Spot.Y) / PileCell));
+			Spot = FVector2D(Offset.X * PileCell, Offset.Y * PileCell);
+
+			// How high must this piece sit so it goes through nothing?
+			float Z = FloatZ;
+			for (const TPair<FIntPoint, FCellSpan>& Cell : Shape)
+			{
+				if (const FTop* Under = PileTop.Find(Cell.Key + Offset)) Z = FMath::Max(Z, Under->Z - Cell.Value.Lo);
+			}
+			const bool bStacked = Z > FloatZ + 1.f;
+			if (Z - FloatZ > 130.f) continue; // no towers
+
+			// Which pieces is it touching, and is its middle actually supported?
+			TSet<int32> Touching;
+			FBox2D Contact(ForceInit);
+			for (const TPair<FIntPoint, FCellSpan>& Cell : Shape)
+			{
+				const FTop* Under = PileTop.Find(Cell.Key + Offset);
+				if (Under && Under->Z - Cell.Value.Lo > Z - 4.f)
+				{
+					Touching.Add(Under->Owner);
+					Contact += FVector2D((Cell.Key.X + 0.5f) * PileCell, (Cell.Key.Y + 0.5f) * PileCell);
+				}
+			}
+			if (bStacked && (Contact.Min.X > 12.0 || Contact.Max.X < -12.0 || Contact.Min.Y > 12.0 || Contact.Max.Y < -12.0))
+			{
+				continue; // it would tip off the edge
+			}
+
+			// Accept it
+			const int32 Index = Pieces.Num();
+			FPlacedPiece Done;
+			Done.Mesh = It.Mesh;
+			Done.Rotation = Rot;
+			Done.Scale = It.Scale;
+			Done.Spot = Spot;
+			Done.Location = FVector(Spot.X, Spot.Y, Z) - Rot.RotateVector(It.Center); // handles off-center pivots
+			Done.bTint = It.bTint;
+			Done.Group = Index;
+			Pieces.Add(Done);
+
+			// Merge the groups of everything it touches
+			for (int32 Other : Touching)
+			{
+				const int32 OldGroup = Pieces[Other].Group;
+				const int32 NewGroup = Pieces[Index].Group;
+				if (OldGroup == NewGroup) continue;
+				for (FPlacedPiece& P : Pieces) { if (P.Group == OldGroup) P.Group = NewGroup; }
+			}
+
+			for (const TPair<FIntPoint, FCellSpan>& Cell : Shape)
+			{
+				const FIntPoint Key = Cell.Key + Offset;
+				const float Top = Z + Cell.Value.Hi;
+				FTop* Existing = PileTop.Find(Key);
+				if (!Existing) PileTop.Add(Key, FTop{ Top, Index });
+				else if (Top > Existing->Z) *Existing = FTop{ Top, Index };
+			}
+
+			CoinValue += S.RandRange(1, 2); // the whole pile pays out once, based on how many pieces it holds
+			break;
+		}
+	}
+
+	// ---- 4. Create the visible pieces ----
+	Clusters.Reset();
+	ClusterCenters.Reset();
+	TMap<int32, int32> GroupToCluster;
 	const FLinearColor Colors[4] = { FLinearColor(0.2f, 0.4f, 0.8f), FLinearColor(0.3f, 0.7f, 0.3f),
 	                                 FLinearColor(0.75f, 0.75f, 0.75f), FLinearColor(0.45f, 0.30f, 0.15f) };
 
-	CoinValue = 0;
-	PieceBases.Reset();
-	for (const FItem& It : Chosen)
+	for (const FPlacedPiece& P : Pieces)
 	{
-		// A circle that covers the whole piece seen from above, whichever way it is turned
-		const float Reach = float(It.Half.Size());
-
-		FVector2D Spot(0.0, 0.0);
-		bool bPlaced = false;
-		for (int32 Try = 0; Try < 60 && !bPlaced; ++Try)
+		if (!GroupToCluster.Contains(P.Group))
 		{
-			const float A = S.FRandRange(0.f, 2.f * PI);
-			const float D = FMath::Sqrt(S.FRand()) * FMath::Max(0.f, Size - Reach);
-			Spot = FVector2D(FMath::Cos(A) * D, FMath::Sin(A) * D);
-
-			bPlaced = true;
-			for (const FFootprint& Other : Done)
+			FVector Center = FVector::ZeroVector;
+			int32 N = 0;
+			for (const FPlacedPiece& Q : Pieces)
 			{
-				if (FVector2D::Distance(Spot, Other.C) < Reach + Other.Radius + 8.f) { bPlaced = false; break; }
+				if (Q.Group == P.Group) { Center += FVector(Q.Spot.X, Q.Spot.Y, 0.f); ++N; }
 			}
+			Center /= float(N);
+
+			USceneComponent* Cluster = NewObject<USceneComponent>(this);
+			Cluster->SetupAttachment(Visual);
+			Cluster->SetRelativeLocation(Center);
+			Cluster->RegisterComponent();
+			GroupToCluster.Add(P.Group, Clusters.Add(Cluster));
+			ClusterCenters.Add(Center);
 		}
-		if (!bPlaced) continue; // no room left in this pile
-
-		const float Yaw = S.FRandRange(0.f, 360.f);
-		const float Rad = FMath::DegreesToRadians(Yaw);
-		const FVector2D AxisX(FMath::Cos(Rad), FMath::Sin(Rad));
-		const FVector2D AxisY(-AxisX.Y, AxisX.X);
-
-		// Meshes exported from Blender often have off-center pivots, so correct for that
-		const FVector2D Off = AxisX * It.Center.X + AxisY * It.Center.Y;
-		// About a third of each piece is under water
-		const float PivotZ = WaterZ + It.HalfH * 0.3f - float(It.Center.Z);
+		const int32 C = GroupToCluster[P.Group];
 
 		UStaticMeshComponent* Piece = NewObject<UStaticMeshComponent>(this);
-		Piece->SetupAttachment(Visual);
-		Piece->SetStaticMesh(It.Mesh);
-		Piece->SetRelativeLocation(FVector(Spot.X - Off.X, Spot.Y - Off.Y, PivotZ));
-		Piece->SetRelativeRotation(FRotator(0.f, Yaw, 0.f));
-		Piece->SetRelativeScale3D(It.Scale);
+		Piece->SetupAttachment(Clusters[C]);
+		Piece->SetStaticMesh(P.Mesh);
+		Piece->SetRelativeLocation(P.Location - ClusterCenters[C]);
+		Piece->SetRelativeRotation(P.Rotation);
+		Piece->SetRelativeScale3D(P.Scale);
 		Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Piece->RegisterComponent();
-		if (It.bTint) BR::Tint(Piece, Colors[S.RandRange(0, 3)]);
+		if (P.bTint) BR::Tint(Piece, Colors[S.RandRange(0, 3)]);
 		PileMeshes.Add(Piece);
-
-		FPieceBase Base;
-		Base.Location = Piece->GetRelativeLocation();
-		Base.Yaw = Yaw;
-		Base.Bob = FMath::Min(6.f, It.HalfH * 0.3f); // thin things move less so they never leave the water
-		PieceBases.Add(Base);
-
-		Done.Add({ Spot, Reach });
-		CoinValue += S.RandRange(1, 2); // the whole pile pays out once, based on how many pieces it holds
 	}
 }
 
 void ABRObstacle::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	const float Time = GetWorld()->GetTimeSeconds();
 
-	// Ocean waves: trash rises and falls and rocks a little. No spinning.
-	const float Phase = GetWorld()->GetTimeSeconds() * 1.6f + BobPhase;
-	const bool bTrash = (Type == EBRObstacleType::Trash);
-
-	if (bTrash)
+	if (Type == EBRObstacleType::Trash)
 	{
-		// Each piece rides the wave on its own, around its own spot
-		for (int32 i = 0; i < PileMeshes.Num() && i < PieceBases.Num(); ++i)
+		// Each group of touching pieces rides the wave as one, so stacks never come apart
+		for (int32 i = 0; i < Clusters.Num() && i < ClusterCenters.Num(); ++i)
 		{
-			const FPieceBase& B = PieceBases[i];
-			const float P = Phase + float(B.Location.X + B.Location.Y) * 0.01f;
-			PileMeshes[i]->SetRelativeLocation(B.Location + FVector(0.f, 0.f, FMath::Sin(P) * B.Bob));
-			PileMeshes[i]->SetRelativeRotation(FRotator(FMath::Sin(P + 0.8f) * 3.f, B.Yaw, FMath::Cos(P) * 3.f));
+			const FVector World = GetActorTransform().TransformPosition(ClusterCenters[i]);
+			Clusters[i]->SetWorldLocationAndRotation(
+				FVector(World.X, World.Y, BR::WaveHeight(World.X, World.Y, Time)),
+				BR::WaveTilt(World.X, World.Y, Time) * GetActorQuat());
 		}
 		return;
 	}
-	const float Height = FMath::Sin(Phase) * 6.f;
-	float Pitch = 0.f;
-	if (Type == EBRObstacleType::Wreckage)
-	{
-		Pitch = FMath::Sin(Phase * 0.75f) * 2.f;
-	}
-	Visual->SetRelativeLocation(FVector(0.f, 0.f, Height));
-	Visual->SetRelativeRotation(FRotator(Pitch, 0.f, 0.f));
+
+	const FVector Here = GetActorLocation();
+	Visual->SetRelativeLocation(FVector(0.f, 0.f, BR::WaveHeight(Here.X, Here.Y, Time)));
+	Visual->SetWorldRotation(BR::WaveTilt(Here.X, Here.Y, Time) * GetActorQuat());
 }
 
 void ABRObstacle::OnOverlap(UPrimitiveComponent*, AActor* Other, UPrimitiveComponent*, int32, bool, const FHitResult&)

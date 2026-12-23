@@ -26,6 +26,7 @@ public:
 	                         AController* EventInstigator, AActor* DamageCauser) override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Enemy") TObjectPtr<USphereComponent> Collision;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Enemy") TObjectPtr<USceneComponent> Visual; // rides the waves
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Enemy") TObjectPtr<UStaticMeshComponent> BodyMesh;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Enemy") TObjectPtr<UStaticMeshComponent> DetailMesh;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Enemy") TObjectPtr<UFloatingPawnMovement> Movement;

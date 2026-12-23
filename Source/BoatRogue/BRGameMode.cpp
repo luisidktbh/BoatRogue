@@ -9,6 +9,7 @@
 #include "BRProjectile.h"
 #include "BRPlayerController.h"
 #include "BRHUD.h"
+#include "BRWater.h"
 #include "BRCardLibrary.h"
 #include "Engine/World.h"
 #include "Engine/StaticMeshActor.h"
@@ -93,14 +94,7 @@ int32 ABRGameMode::CountAliveEnemies() const
 
 void ABRGameMode::SpawnOcean()
 {
-	AStaticMeshActor* Ocean = GetWorld()->SpawnActor<AStaticMeshActor>(FVector(0, 0, -5), FRotator::ZeroRotator);
-	if (!Ocean) return;
-	UStaticMeshComponent* C = Ocean->GetStaticMeshComponent();
-	C->SetMobility(EComponentMobility::Movable);
-	C->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane")));
-	C->SetWorldScale3D(FVector(400.f, 400.f, 1.f)); // 40,000 x 40,000 units of water
-	C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	BR::Tint(C, FLinearColor(0.02f, 0.25f, 0.50f));
+	GetWorld()->SpawnActor<ABRWater>(ABRWater::StaticClass(), FVector::ZeroVector, FRotator::ZeroRotator);
 }
 
 // ---------------------------------------------------------------- Rounds
@@ -342,7 +336,7 @@ void ABRGameMode::RerollShop()
 void ABRGameMode::MoveHandCard(int32 From, int32 To)
 {
 	ABRBoat* Boat = GetBoat();
-	if (Phase != EBRPhase::Shop || !Boat || From == To) return;
+	if (Phase == EBRPhase::GameOver || !Boat || From == To) return; // allowed mid-round too
 	if (Boat->MoveCard(From, To)) ShopMessage = TEXT("Cards reordered - check the firing preview!");
 }
 

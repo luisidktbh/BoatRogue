@@ -30,6 +30,7 @@ public:
 	void HandleClick(float X, float Y);   // mouse button went down
 	void HandleRelease(float X, float Y); // mouse button came back up
 	bool IsDraggingCard() const { return DragIndex >= 0; }
+	bool IsUsingCards() const;            // holding a card, or the mouse is over one
 
 private:
 	void DrawPlayingHud(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H);
@@ -43,6 +44,17 @@ private:
 	void AddButton(float X, float Y, float W, float H, EBRHudAction Action, int32 Index);
 	void DrawCardFace(float X, float Y, float W, float H, const FBRCardDef& Def, float S,
 	                  bool bSelected, bool bHover, const FString& Footer, const FLinearColor& FooterColor, bool bSold);
+
+	// Draws the hand (in the shop and during rounds). Returns the order it would have if you let go now.
+	TArray<int32> DrawHand(ABRGameMode* GM, ABRBoat* Boat, float S);
+	// The held card is drawn last, tilting and swinging with the mouse
+	void DrawHeldCard(ABRBoat* Boat, float S);
+	void DrawHandCard(float X, float Y, EBRCardType Card, int32 Slot, float S, bool bShop, bool bHover, bool bHeld);
+
+	FVector2D HeldPos = FVector2D::ZeroVector;
+	float HeldTilt = 0.f;
+	float LastMouseX = 0.f;
+	EBRPhase LastPhase = EBRPhase::Playing;
 
 	// Which slot would the dragged card land in? Returns its own slot if the mouse is away from the hand.
 	int32 DropSlot(int32 NumCards) const;
