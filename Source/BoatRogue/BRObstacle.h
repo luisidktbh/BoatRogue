@@ -17,7 +17,7 @@ class ABRObstacle : public AActor
 public:
 	ABRObstacle();
 
-	void Setup(EBRObstacleType InType, float InSize);
+	void Setup(EBRObstacleType InType, float InSize, int32 InSeed = 0);
 
 	bool IsSolid() const { return Type == EBRObstacleType::Island || Type == EBRObstacleType::Wreckage; }
 	EBRObstacleType GetObstacleType() const { return Type; }
@@ -39,12 +39,22 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Custom Models") TObjectPtr<UStaticMesh> MineModel;
 	UPROPERTY(EditAnywhere, Category = "Custom Models") float CustomModelScale = 1.f;
 
+	// Trash is built as a PILE: one object made of several pieces that settles into a natural heap.
+	// Radius (in game units) of the biggest trash piece. Everything else is sized relative to it.
+	UPROPERTY(EditAnywhere, Category = "Custom Models") float TrashLargestRadius = 90.f;
+	// 1 = pieces keep the exact proportions of your models. 0 = every piece is the same size.
+	// Around 0.6 keeps small things (cans) readable from the game camera.
+	UPROPERTY(EditAnywhere, Category = "Custom Models") float TrashSizeCurve = 0.6f;
+
 private:
 	UFUNCTION()
 	void OnOverlap(UPrimitiveComponent* OverlappedComp, AActor* OtherActor, UPrimitiveComponent* OtherComp,
 	               int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);
 
 	void Explode();
+	void BuildPile(int32 InSeed);
+
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PileMeshes;
 
 	UPROPERTY() TObjectPtr<UStaticMesh> ShapeSphere;
 	UPROPERTY() TObjectPtr<UStaticMesh> ShapeCube;

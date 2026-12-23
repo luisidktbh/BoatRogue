@@ -205,7 +205,7 @@ void ABRGameMode::SpawnEnemy()
 
 // ---------------------------------------------------------------- Procedural generation
 
-void ABRGameMode::SpawnObstacle(EBRObstacleType Type, const FVector2D& Pos, float Size, float YawDeg)
+void ABRGameMode::SpawnObstacle(EBRObstacleType Type, const FVector2D& Pos, float Size, float YawDeg, int32 Seed)
 {
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -213,7 +213,7 @@ void ABRGameMode::SpawnObstacle(EBRObstacleType Type, const FVector2D& Pos, floa
 	if (ABRObstacle* O = GetWorld()->SpawnActor<ABRObstacle>(Class, FVector(Pos.X, Pos.Y, 0.f),
 	                                                         FRotator(0.f, YawDeg >= 0.f ? YawDeg : FMath::FRandRange(0.f, 360.f), 0.f), Params))
 	{
-		O->Setup(Type, Size);
+		O->Setup(Type, Size, Seed);
 	}
 }
 
@@ -242,128 +242,21 @@ void ABRGameMode::GenerateWorld()
 			}
 			if (!bOk) continue;
 
-			SpawnObstacle(Type, P, R);
+			SpawnObstacle(Type, P, R, -1.f, Stream.RandRange(0, 1000000));
 			Placed.Add({ P, R });
 			return;
 		}
 	};
 
-	// ------------------------------------------------------------------------------------------
-	// TRASH STRUCTURES (like Minecraft structures: a few templates, randomized every time)
-	//   0 = Debris field : dense core that thins out toward the edges
-	//   1 = Drift line   : a streak of junk carried by the ocean current (all lines in a round point the same way)
-	//   2 = Eddy         : junk swirling in a spiral
-	// Trash never spawns inside islands/wrecks/mines: it flows around them.
-	// ------------------------------------------------------------------------------------------
-	const float CurrentAngle = Stream.FRandRange(0.f, 2.f * PI);
-
-	auto Gauss = [&]() -> float // bell-curve random number: most values near 0, a few far out
-	{
-		const float U = FMath::Max(Stream.FRand(), 0.0001f);
-		return FMath::Sqrt(-2.f * FMath::Loge(U)) * FMath::Cos(2.f * PI * Stream.FRand());
-	};
-
-	struct FPiece { FVector2D Pos; float Radius; float Yaw; };
-
-	auto TryStructure = [&](int32 Kind) -> bool
-	{
-		for (int32 Try = 0; Try < 30; ++Try)
-		{
-			const float CAng = Stream.FRandRange(0.f, 2.f * PI);
-			const float CD = FMath::Sqrt(Stream.FRand()) * (ArenaRadius - 300.f);
-			const FVector2D C(FMath::Cos(CAng) * CD, FMath::Sin(CAng) * CD);
-
-			// 1) Lay out where the pieces WOULD go
-			TArray<FPiece> Candidates;
-			int32 Want = FMath::Min(14, Stream.RandRange(6, 9) + Round / 3);
-
-			if (Kind == 0) // debris field
-			{
-				const float Sigma = Stream.FRandRange(150.f, 240.f);
-				for (int32 i = 0; i < Want; ++i)
-				{
-					Candidates.Add({ C + FVector2D(Gauss() * Sigma, Gauss() * Sigma), 0.f, float(Stream.FRandRange(0.f, 360.f)) });
-				}
-			}
-			else if (Kind == 1) // drift line
-			{
-				const float LA = CurrentAngle + Stream.FRandRange(-0.4f, 0.4f);
-				const FVector2D Dir(FMath::Cos(LA), FMath::Sin(LA));
-				const FVector2D Across(-Dir.Y, Dir.X);
-				const float Len = Stream.FRandRange(900.f, 1500.f);
-				const float Bow = Stream.FRandRange(-140.f, 140.f); // the streak curves a little
-				for (int32 i = 0; i < Want; ++i)
-				{
-					const float t = Stream.FRandRange(-0.5f, 0.5f);
-					const float Side = Gauss() * 80.f + Bow * (1.f - 4.f * t * t);
-					const float Yaw = float(FMath::RadiansToDegrees(LA) + Stream.FRandRange(-35.f, 35.f)); // pieces line up with the current
-					Candidates.Add({ C + Dir * (t * Len) + Across * Side, 0.f, Yaw });
-				}
-			}
-			else // eddy
-			{
-				Want = FMath::Min(14, Stream.RandRange(7, 10) + Round / 3);
-				const float Rad = Stream.FRandRange(300.f, 480.f);
-				const float Turn = (Stream.FRand() < 0.5f) ? 1.f : -1.f;
-				for (int32 i = 0; i < Want; ++i)
-				{
-					const float f = (float(i) + 0.5f) / float(Want);
-					const float A = Turn * f * 2.f * PI * 1.4f + Stream.FRandRange(-0.2f, 0.2f);
-					const float RR = Rad * (0.25f + 0.75f * f) + Gauss() * 25.f;
-					Candidates.Add({ C + FVector2D(FMath::Cos(A), FMath::Sin(A)) * RR, 0.f,
-					                 float(FMath::RadiansToDegrees(A) + 90.f + Stream.FRandRange(-25.f, 25.f)) });
-				}
-			}
-
-			// 2) Keep only the pieces that fit in open water
-			TArray<FPiece> Accepted;
-			for (FPiece& Cand : Candidates)
-			{
-				Cand.Radius = Stream.FRandRange(55.f, 80.f);
-				const float Dist = Cand.Pos.Size();
-				if (Dist < Cand.Radius + 450.f || Dist > ArenaRadius - Cand.Radius - 60.f) continue;
-
-				bool bFree = true;
-				for (const FPlaced& O : Placed)
-				{
-					if (FVector2D::Distance(Cand.Pos, O.Pos) < Cand.Radius + O.Radius + 25.f) { bFree = false; break; }
-				}
-				if (bFree)
-				{
-					for (const FPiece& A : Accepted)
-					{
-						if (FVector2D::Distance(Cand.Pos, A.Pos) < Cand.Radius + A.Radius + 12.f) { bFree = false; break; }
-					}
-				}
-				if (bFree) Accepted.Add(Cand);
-			}
-
-			// 3) Only build it if enough of it survived, otherwise try another spot
-			if (Accepted.Num() < FMath::Max(4, Want / 2)) continue;
-
-			for (const FPiece& A : Accepted)
-			{
-				SpawnObstacle(EBRObstacleType::Trash, A.Pos, A.Radius, FRotator::ClampAxis(A.Yaw));
-				Placed.Add({ A.Pos, A.Radius });
-			}
-			return true;
-		}
-		return false;
-	};
-
 	// What fills the ocean. Change the numbers to change the level feel.
-	const int32 Islands    = Stream.RandRange(5, 8);
-	const int32 Wrecks     = Stream.RandRange(6, 10);
-	const int32 Structures = FMath::Min(8, 3 + Round / 2); // more trash in later rounds
-	const int32 Mines      = FMath::Min(20, 4 + Round);
+	const int32 Islands = Stream.RandRange(5, 8);
+	const int32 Wrecks  = Stream.RandRange(6, 10);
+	const int32 Piles   = FMath::Min(10, 5 + Round / 2); // trash piles: each one is a single object made of several pieces
+	const int32 Mines   = FMath::Min(20, 4 + Round);
 
 	for (int32 i = 0; i < Islands; ++i) TryPlace(EBRObstacleType::Island,   350.f, 800.f, 350.f);
 	for (int32 i = 0; i < Wrecks;  ++i) TryPlace(EBRObstacleType::Wreckage, 110.f, 190.f, 250.f);
-	for (int32 i = 0; i < Structures; ++i)
-	{
-		const float Roll = Stream.FRand();
-		TryStructure(Roll < 0.45f ? 0 : (Roll < 0.80f ? 1 : 2));
-	}
+	for (int32 i = 0; i < Piles;   ++i) TryPlace(EBRObstacleType::Trash,    170.f, 250.f, 120.f);
 	for (int32 i = 0; i < Mines;   ++i) TryPlace(EBRObstacleType::Mine,      70.f,  90.f, 300.f);
 }
 

@@ -64,7 +64,7 @@ private:
 	void StartRound(int32 N);
 	void EndRound();
 	void GenerateWorld();
-	void SpawnObstacle(EBRObstacleType Type, const FVector2D& Pos, float Size, float YawDeg = -1.f);
+	void SpawnObstacle(EBRObstacleType Type, const FVector2D& Pos, float Size, float YawDeg = -1.f, int32 Seed = 0);
 	void SpawnEnemy();
 	void SpawnOcean();
 	void BuildOffers();

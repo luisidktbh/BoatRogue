@@ -36,7 +36,7 @@ ABRObstacle::ABRObstacle()
 	ShapeCylinder = BR::Shape(TEXT("Cylinder"));
 }
 
-void ABRObstacle::Setup(EBRObstacleType InType, float InSize)
+void ABRObstacle::Setup(EBRObstacleType InType, float InSize, int32 InSeed)
 {
 	Type = InType;
 	Size = InSize;
@@ -46,6 +46,12 @@ void ABRObstacle::Setup(EBRObstacleType InType, float InSize)
 	Collision->SetSphereRadius(Type == EBRObstacleType::Island ? Size * 0.95f : Size);
 	Collision->SetCollisionProfileName(IsSolid() ? TEXT("BlockAll") : TEXT("OverlapAllDynamic"));
 	if (Type == EBRObstacleType::Island) SetActorTickEnabled(false);
+
+	if (Type == EBRObstacleType::Trash)
+	{
+		BuildPile(InSeed);
+		return;
+	}
 
 	UStaticMesh* Custom = nullptr;
 	switch (Type)
@@ -119,6 +125,126 @@ void ABRObstacle::Setup(EBRObstacleType InType, float InSize)
 		DetailMesh->SetRelativeLocation(FVector(0, 0, Size * 0.65f));
 		BR::Tint(DetailMesh, FLinearColor(0.95f, 0.10f, 0.10f));
 		break;
+	}
+}
+
+// Builds one pile of trash out of several pieces. Pieces settle in a natural heap: some float
+// alone, some rest on top of others. A single hit on any piece pops the whole pile.
+void ABRObstacle::BuildPile(int32 InSeed)
+{
+	FRandomStream S(InSeed);
+	const ABRGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<ABRGameMode>() : nullptr;
+	const int32 Round = GM ? FMath::Max(1, GM->Round) : 1;
+
+	BodyMesh->SetVisibility(false);
+	DetailMesh->SetVisibility(false);
+
+	struct FItem
+	{
+		UStaticMesh* Mesh = nullptr;
+		FVector Scale = FVector::OneVector;
+		float Radius = 50.f;   // footprint radius
+		float HalfH = 25.f;    // half height
+		float CenterZ = 0.f;   // where the middle of the mesh is, relative to its pivot
+		bool bTint = false;
+	};
+
+	// ---- 1. What pieces can this pile be made of? ----
+	TArray<FItem> Palette;
+	TArray<UStaticMesh*> Models;
+	for (const TObjectPtr<UStaticMesh>& M : TrashModels) { if (M) Models.Add(M.Get()); }
+
+	if (Models.Num() > 0)
+	{
+		float MaxR = 0.f;
+		for (UStaticMesh* M : Models) MaxR = FMath::Max<float>(MaxR, M->GetBounds().SphereRadius);
+		MaxR = FMath::Max(MaxR, 0.0001f);
+
+		for (UStaticMesh* M : Models)
+		{
+			const FBoxSphereBounds B = M->GetBounds();
+			const float R = FMath::Max<float>(B.SphereRadius, 0.0001f);
+			const float Rel = R / MaxR; // 1 for the biggest model, smaller for smaller ones
+			const float VisR = TrashLargestRadius * FMath::Pow(Rel, TrashSizeCurve) * CustomModelScale;
+			const float Sc = VisR / R;
+
+			FItem It;
+			It.Mesh = M;
+			It.Scale = FVector(Sc);
+			It.Radius = VisR;
+			It.HalfH = float(B.BoxExtent.Z) * Sc;
+			It.CenterZ = float(B.Origin.Z) * Sc;
+			Palette.Add(It);
+		}
+	}
+	else
+	{
+		// No models assigned yet: use placeholder shapes (barrel, crate, plank, bag)
+		auto AddShape = [&](UStaticMesh* Mesh, FVector Scale, float Radius, float HalfH)
+		{
+			FItem It;
+			It.Mesh = Mesh; It.Scale = Scale; It.Radius = Radius; It.HalfH = HalfH; It.bTint = true;
+			Palette.Add(It);
+		};
+		AddShape(ShapeCylinder, FVector(0.65f, 0.65f, 0.85f), 38.f, 42.f);
+		AddShape(ShapeCube,     FVector(0.70f, 0.70f, 0.50f), 40.f, 25.f);
+		AddShape(ShapeCube,     FVector(2.60f, 0.28f, 0.08f), 130.f, 4.f);
+		AddShape(ShapeSphere,   FVector(0.60f, 0.60f, 0.40f), 30.f, 20.f);
+	}
+
+	// ---- 2. Pick the pieces: biggest first, so small things end up on top ----
+	const int32 Count = FMath::Min(9, S.RandRange(4, 7) + Round / 4);
+	TArray<FItem> Chosen;
+	for (int32 i = 0; i < Count; ++i) Chosen.Add(Palette[S.RandRange(0, Palette.Num() - 1)]);
+	Chosen.Sort([](const FItem& A, const FItem& B) { return A.Radius > B.Radius; });
+
+	// ---- 3. Drop them into a heap ----
+	struct FDone { FVector2D Pos; float Radius; float TopZ; };
+	TArray<FDone> Done;
+	const float Spread = Size * 0.5f;
+	const FLinearColor Colors[4] = { FLinearColor(0.2f, 0.4f, 0.8f), FLinearColor(0.3f, 0.7f, 0.3f),
+	                                 FLinearColor(0.75f, 0.75f, 0.75f), FLinearColor(0.45f, 0.30f, 0.15f) };
+
+	CoinValue = 0;
+	for (const FItem& It : Chosen)
+	{
+		FVector2D Pos(0.0, 0.0);
+		float SupportTop = 0.f;
+		for (int32 Try = 0; Try < 8; ++Try)
+		{
+			const float A = S.FRandRange(0.f, 2.f * PI);
+			const float D = FMath::Sqrt(S.FRand()) * Spread;
+			Pos = FVector2D(FMath::Cos(A) * D, FMath::Sin(A) * D);
+
+			float Top = 0.f; // height of whatever is already under this spot
+			for (const FDone& Other : Done)
+			{
+				if (FVector2D::Distance(Pos, Other.Pos) < Other.Radius * 0.7f) Top = FMath::Max(Top, Other.TopZ);
+			}
+			SupportTop = Top;
+			// Over something: usually look for a free spot instead, so only some pieces end up stacked
+			if (Top > 0.f && S.FRand() > 0.4f && Try < 7) continue;
+			break;
+		}
+
+		const bool bStacked = SupportTop > 0.f;
+		const float CenterZ = bStacked ? SupportTop + It.HalfH * 0.85f // rests on what is below, sinking in a bit
+		                               : It.HalfH * 0.6f;               // floats low in the water
+		const float Tilt = bStacked ? 12.f : 5.f;
+
+		UStaticMeshComponent* Piece = NewObject<UStaticMeshComponent>(this);
+		Piece->SetupAttachment(Visual);
+		Piece->SetStaticMesh(It.Mesh);
+		Piece->SetRelativeLocation(FVector(Pos.X, Pos.Y, CenterZ - It.CenterZ));
+		Piece->SetRelativeRotation(FRotator(S.FRandRange(-Tilt, Tilt), S.FRandRange(0.f, 360.f), S.FRandRange(-Tilt, Tilt)));
+		Piece->SetRelativeScale3D(It.Scale);
+		Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Piece->RegisterComponent();
+		if (It.bTint) BR::Tint(Piece, Colors[S.RandRange(0, 3)]);
+		PileMeshes.Add(Piece);
+
+		Done.Add({ Pos, It.Radius, CenterZ + It.HalfH });
+		CoinValue += S.RandRange(1, 2); // the whole pile pays out once, based on how many pieces it holds
 	}
 }
 
