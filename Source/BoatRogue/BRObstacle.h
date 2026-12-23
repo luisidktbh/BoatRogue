@@ -55,6 +55,8 @@ private:
 	void BuildPile(int32 InSeed);
 
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PileMeshes;
+	struct FPieceBase { FVector Location = FVector::ZeroVector; float Yaw = 0.f; float Bob = 0.f; };
+	TArray<FPieceBase> PieceBases; // resting position of each piece in the pile
 
 	UPROPERTY() TObjectPtr<UStaticMesh> ShapeSphere;
 	UPROPERTY() TObjectPtr<UStaticMesh> ShapeCube;

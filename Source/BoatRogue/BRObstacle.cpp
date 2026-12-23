@@ -201,105 +201,67 @@ void ABRObstacle::BuildPile(int32 InSeed)
 	for (int32 i = 0; i < Count; ++i) Chosen.Add(Palette[S.RandRange(0, Palette.Num() - 1)]);
 	Chosen.Sort([](const FItem& A, const FItem& B) { return A.Radius > B.Radius; });
 
-	// ---- 3. Drop them into a heap ----
-	// Each piece is treated as a rotated box. A piece either floats on open water, or rests
-	// directly on top of a piece that is really underneath its middle. Never in mid-air.
-	struct FBoxTop { FVector2D C; FVector2D AxisX; FVector2D AxisY; FVector2D Half; float TopZ; };
-	TArray<FBoxTop> Done;
+	// ---- 3. Float them next to each other ----
+	// Every piece sits in the water on its own (no stacking), never overlapping another one,
+	// and stays inside the pile's circle so neighbouring piles can't run into each other.
+	struct FFootprint { FVector2D C; float Radius; };
+	TArray<FFootprint> Done;
 
-	// Do two rotated rectangles overlap? (separating axis test)
-	auto Overlaps = [](const FBoxTop& A, const FBoxTop& B) -> bool
-	{
-		const FVector2D Axes[4] = { A.AxisX, A.AxisY, B.AxisX, B.AxisY };
-		const FVector2D Delta = B.C - A.C;
-		for (const FVector2D& Ax : Axes)
-		{
-			const double RA = A.Half.X * FMath::Abs(FVector2D::DotProduct(A.AxisX, Ax)) + A.Half.Y * FMath::Abs(FVector2D::DotProduct(A.AxisY, Ax));
-			const double RB = B.Half.X * FMath::Abs(FVector2D::DotProduct(B.AxisX, Ax)) + B.Half.Y * FMath::Abs(FVector2D::DotProduct(B.AxisY, Ax));
-			if (FMath::Abs(FVector2D::DotProduct(Delta, Ax)) > RA + RB) return false; // found a gap
-		}
-		return true;
-	};
-
-	// Is this point well inside the box (not just hanging off an edge)?
-	auto Supports = [](const FBoxTop& B, const FVector2D& P) -> bool
-	{
-		const FVector2D D = P - B.C;
-		return FMath::Abs(FVector2D::DotProduct(D, B.AxisX)) <= B.Half.X * 0.7
-		    && FMath::Abs(FVector2D::DotProduct(D, B.AxisY)) <= B.Half.Y * 0.7;
-	};
-
+	const float WaterZ = -5.f; // height of the ocean plane (see ABRGameMode::SpawnOcean)
 	const FLinearColor Colors[4] = { FLinearColor(0.2f, 0.4f, 0.8f), FLinearColor(0.3f, 0.7f, 0.3f),
 	                                 FLinearColor(0.75f, 0.75f, 0.75f), FLinearColor(0.45f, 0.30f, 0.15f) };
 
 	CoinValue = 0;
+	PieceBases.Reset();
 	for (const FItem& It : Chosen)
 	{
-		const float Yaw = S.FRandRange(0.f, 360.f);
-		const float Rad = FMath::DegreesToRadians(Yaw);
+		// A circle that covers the whole piece seen from above, whichever way it is turned
+		const float Reach = float(It.Half.Size());
 
-		FBoxTop Box;
-		Box.AxisX = FVector2D(FMath::Cos(Rad), FMath::Sin(Rad));
-		Box.AxisY = FVector2D(-Box.AxisX.Y, Box.AxisX.X);
-		Box.Half = It.Half;
-
+		FVector2D Spot(0.0, 0.0);
 		bool bPlaced = false;
-		float BottomZ = 0.f;
-		bool bStacked = false;
-
-		for (int32 Try = 0; Try < 40 && !bPlaced; ++Try)
+		for (int32 Try = 0; Try < 60 && !bPlaced; ++Try)
 		{
-			// Search a slightly wider area each time a spot doesn't work
-			const float Spread = Size * (0.45f + 0.02f * Try);
 			const float A = S.FRandRange(0.f, 2.f * PI);
-			const float D = FMath::Sqrt(S.FRand()) * Spread;
-			Box.C = FVector2D(FMath::Cos(A) * D, FMath::Sin(A) * D);
+			const float D = FMath::Sqrt(S.FRand()) * FMath::Max(0.f, Size - Reach);
+			Spot = FVector2D(FMath::Cos(A) * D, FMath::Sin(A) * D);
 
-			// Find the highest piece we would collide with here
-			const FBoxTop* Highest = nullptr;
-			for (const FBoxTop& Other : Done)
+			bPlaced = true;
+			for (const FFootprint& Other : Done)
 			{
-				if (Overlaps(Box, Other) && (!Highest || Other.TopZ > Highest->TopZ)) Highest = &Other;
-			}
-
-			if (!Highest) // open water
-			{
-				BottomZ = -It.HalfH * 0.4f; // sits low in the water
-				bStacked = false;
-				bPlaced = true;
-			}
-			else if (Supports(*Highest, Box.C)) // rests on top of it
-			{
-				BottomZ = Highest->TopZ - 1.f;
-				bStacked = true;
-				bPlaced = true;
+				if (FVector2D::Distance(Spot, Other.C) < Reach + Other.Radius + 8.f) { bPlaced = false; break; }
 			}
 		}
-		if (!bPlaced) continue; // no sensible spot: leave this piece out
+		if (!bPlaced) continue; // no room left in this pile
+
+		const float Yaw = S.FRandRange(0.f, 360.f);
+		const float Rad = FMath::DegreesToRadians(Yaw);
+		const FVector2D AxisX(FMath::Cos(Rad), FMath::Sin(Rad));
+		const FVector2D AxisY(-AxisX.Y, AxisX.X);
 
 		// Meshes exported from Blender often have off-center pivots, so correct for that
-		const FVector2D Off = Box.AxisX * It.Center.X + Box.AxisY * It.Center.Y;
-		const float PivotZ = BottomZ + It.HalfH - float(It.Center.Z);
+		const FVector2D Off = AxisX * It.Center.X + AxisY * It.Center.Y;
+		// About a third of each piece is under water
+		const float PivotZ = WaterZ + It.HalfH * 0.3f - float(It.Center.Z);
 
 		UStaticMeshComponent* Piece = NewObject<UStaticMeshComponent>(this);
 		Piece->SetupAttachment(Visual);
 		Piece->SetStaticMesh(It.Mesh);
-		Piece->SetRelativeLocation(FVector(Box.C.X - Off.X, Box.C.Y - Off.Y, PivotZ));
-		// Stacked pieces lie flat so they don't poke through what they rest on
-		const float Tilt = bStacked ? 0.f : 4.f;
-		Piece->SetRelativeRotation(FRotator(S.FRandRange(-Tilt, Tilt), Yaw, S.FRandRange(-Tilt, Tilt)));
+		Piece->SetRelativeLocation(FVector(Spot.X - Off.X, Spot.Y - Off.Y, PivotZ));
+		Piece->SetRelativeRotation(FRotator(0.f, Yaw, 0.f));
 		Piece->SetRelativeScale3D(It.Scale);
 		Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Piece->RegisterComponent();
 		if (It.bTint) BR::Tint(Piece, Colors[S.RandRange(0, 3)]);
 		PileMeshes.Add(Piece);
 
-		Box.TopZ = BottomZ + 2.f * It.HalfH;
-		Done.Add(Box);
+		FPieceBase Base;
+		Base.Location = Piece->GetRelativeLocation();
+		Base.Yaw = Yaw;
+		Base.Bob = FMath::Min(6.f, It.HalfH * 0.3f); // thin things move less so they never leave the water
+		PieceBases.Add(Base);
 
-		// Grow the hit area so shooting any visible piece counts
-		const float Reach = float(Box.C.Size() + FMath::Min(Box.Half.X, Box.Half.Y));
-		if (Reach > Collision->GetUnscaledSphereRadius()) Collision->SetSphereRadius(Reach);
+		Done.Add({ Spot, Reach });
 		CoinValue += S.RandRange(1, 2); // the whole pile pays out once, based on how many pieces it holds
 	}
 }
@@ -311,19 +273,27 @@ void ABRObstacle::Tick(float DeltaSeconds)
 	// Ocean waves: trash rises and falls and rocks a little. No spinning.
 	const float Phase = GetWorld()->GetTimeSeconds() * 1.6f + BobPhase;
 	const bool bTrash = (Type == EBRObstacleType::Trash);
-	const float Height = FMath::Sin(Phase) * (bTrash ? 16.f : 6.f);
-	float Pitch = 0.f, Roll = 0.f;
+
 	if (bTrash)
 	{
-		Pitch = FMath::Sin(Phase + 0.8f) * 5.f;
-		Roll = FMath::Cos(Phase) * 6.f;
+		// Each piece rides the wave on its own, around its own spot
+		for (int32 i = 0; i < PileMeshes.Num() && i < PieceBases.Num(); ++i)
+		{
+			const FPieceBase& B = PieceBases[i];
+			const float P = Phase + float(B.Location.X + B.Location.Y) * 0.01f;
+			PileMeshes[i]->SetRelativeLocation(B.Location + FVector(0.f, 0.f, FMath::Sin(P) * B.Bob));
+			PileMeshes[i]->SetRelativeRotation(FRotator(FMath::Sin(P + 0.8f) * 3.f, B.Yaw, FMath::Cos(P) * 3.f));
+		}
+		return;
 	}
-	else if (Type == EBRObstacleType::Wreckage)
+	const float Height = FMath::Sin(Phase) * 6.f;
+	float Pitch = 0.f;
+	if (Type == EBRObstacleType::Wreckage)
 	{
 		Pitch = FMath::Sin(Phase * 0.75f) * 2.f;
 	}
 	Visual->SetRelativeLocation(FVector(0.f, 0.f, Height));
-	Visual->SetRelativeRotation(FRotator(Pitch, 0.f, Roll));
+	Visual->SetRelativeRotation(FRotator(Pitch, 0.f, 0.f));
 }
 
 void ABRObstacle::OnOverlap(UPrimitiveComponent*, AActor* Other, UPrimitiveComponent*, int32, bool, const FHitResult&)

@@ -254,7 +254,7 @@ void ABRGameMode::GenerateWorld()
 
 	for (int32 i = 0; i < Islands; ++i) TryPlace(EBRObstacleType::Island,   350.f, 800.f, 350.f);
 	for (int32 i = 0; i < Wrecks;  ++i) TryPlace(EBRObstacleType::Wreckage, 110.f, 190.f, 250.f);
-	for (int32 i = 0; i < Piles;   ++i) TryPlace(EBRObstacleType::Trash,    170.f, 250.f, 120.f);
+	for (int32 i = 0; i < Piles;   ++i) TryPlace(EBRObstacleType::Trash,    230.f, 310.f, 100.f);
 	for (int32 i = 0; i < Mines;   ++i) TryPlace(EBRObstacleType::Mine,      70.f,  90.f, 300.f);
 }
 
