@@ -140,8 +140,6 @@ void ABRGameMode::StartNextRound()
 void ABRGameMode::OnTrashDestroyed()
 {
 	TrashLeft = FMath::Max(0, TrashLeft - 1);
-	if (TrashLeft > 0) return;
-	for (TActorIterator<ABRObstacle> It(GetWorld()); It; ++It) It->SinkTrash(); // limit reached: the rest goes under
 }
 
 void ABRGameMode::OnPlayerDied()
@@ -161,6 +159,7 @@ void ABRGameMode::Tick(float DeltaSeconds)
 	if (Phase != EBRPhase::Playing || Round <= 0) return;
 
 	StreamWorld(false); // keep building ocean ahead of the player
+	if (TrashLeft <= 0) RemoveUnseenTrash();
 
 	const int32 Alive = CountAliveEnemies();
 	const int32 MaxAlive = FMath::Min(25, 4 + FMath::RoundToInt(Round * 1.5f));
@@ -276,6 +275,41 @@ void ABRGameMode::StreamWorld(bool bLoadAll)
 			}
 		}
 	}
+}
+
+// The round's trash limit is reached: remove every pile the player can't see.
+// Piles still on screen stay (and can still be hit) until they leave the screen.
+void ABRGameMode::RemoveUnseenTrash()
+{
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	if (!PC) return;
+	int32 ViewW = 0, ViewH = 0;
+	PC->GetViewportSize(ViewW, ViewH);
+	if (ViewW <= 0 || ViewH <= 0) return;
+
+	TArray<ABRObstacle*> Unseen;
+	for (TActorIterator<ABRObstacle> It(GetWorld()); It; ++It)
+	{
+		if (It->GetObstacleType() != EBRObstacleType::Trash) continue;
+
+		// Check the middle and the four sides, so a pile peeking in at the edge still counts as seen
+		const FVector P = It->GetActorLocation();
+		const double R = It->GetSize() + 60.0;
+		const FVector Points[5] = { P, P + FVector(R, 0, 0), P - FVector(R, 0, 0), P + FVector(0, R, 0), P - FVector(0, R, 0) };
+		bool bSeen = false;
+		for (const FVector& Point : Points)
+		{
+			FVector2D Screen;
+			if (PC->ProjectWorldLocationToScreen(Point, Screen) &&
+			    Screen.X >= 0.0 && Screen.X <= ViewW && Screen.Y >= 0.0 && Screen.Y <= ViewH)
+			{
+				bSeen = true;
+				break;
+			}
+		}
+		if (!bSeen) Unseen.Add(*It);
+	}
+	for (ABRObstacle* O : Unseen) O->Destroy();
 }
 
 void ABRGameMode::LoadChunk(const FIntPoint& Coord)

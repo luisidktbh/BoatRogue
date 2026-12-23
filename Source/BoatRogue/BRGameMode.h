@@ -38,7 +38,8 @@ public:
 	// Untick this once you build your own level.
 	UPROPERTY(EditAnywhere, Category = "Tuning") bool bRemoveLevelStaticMeshes = true;
 
-	// How many trash piles can be destroyed per round. After that, the rest sinks until the next round.
+	// How many trash piles can be destroyed per round. After that, trash outside
+	// the screen disappears until the next round.
 	UPROPERTY(EditAnywhere, Category = "Tuning", meta = (ClampMin = "0")) int32 TrashPerRound = 6;
 	// One extra pile is allowed every this many rounds (0 = never).
 	UPROPERTY(EditAnywhere, Category = "Tuning", meta = (ClampMin = "0")) int32 RoundsPerExtraTrash = 2;
@@ -79,6 +80,7 @@ private:
 	TMap<FIntPoint, FChunk> Chunks;             // chunks that exist right now
 	TMap<FIntPoint, TSet<int32>> UsedUp;        // trash/mines already destroyed, so they don't come back
 	void StreamWorld(bool bLoadAll);
+	void RemoveUnseenTrash();
 	void LoadChunk(const FIntPoint& Coord);
 	ABRObstacle* SpawnObstacle(EBRObstacleType Type, const FVector2D& Pos, float Size, float YawDeg, int32 Seed);
 	void SpawnEnemy();
