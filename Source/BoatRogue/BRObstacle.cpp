@@ -60,7 +60,14 @@ void ABRObstacle::Setup(EBRObstacleType InType, float InSize)
 	if (Custom)
 	{
 		BodyMesh->SetStaticMesh(Custom);
-		BodyMesh->SetRelativeScale3D(FVector(CustomModelScale));
+		float Fit = 1.f;
+		if (Type == EBRObstacleType::Trash)
+		{
+			// Auto-resize: every trash piece is scaled so it matches its hit area, whatever size or units it was exported in.
+			const float MeshRadius = Custom->GetBounds().SphereRadius;
+			if (MeshRadius > KINDA_SMALL_NUMBER) Fit = Size / MeshRadius;
+		}
+		BodyMesh->SetRelativeScale3D(FVector(CustomModelScale * Fit));
 		DetailMesh->SetVisibility(false);
 		return;
 	}
