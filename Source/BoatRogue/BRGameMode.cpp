@@ -12,6 +12,8 @@
 #include "BRCardLibrary.h"
 #include "Engine/World.h"
 #include "Engine/StaticMeshActor.h"
+#include "Engine/DirectionalLight.h"
+#include "Components/DirectionalLightComponent.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "DrawDebugHelpers.h"
@@ -36,6 +38,17 @@ void ABRGameMode::BeginPlay()
 		TArray<AActor*> ToRemove;
 		for (TActorIterator<AStaticMeshActor> It(GetWorld()); It; ++It) ToRemove.Add(*It);
 		for (AActor* A : ToRemove) A->Destroy();
+	}
+	// An empty level has no light, so add a sun if the level doesn't have one.
+	bool bHasSun = false;
+	for (TActorIterator<ADirectionalLight> It(GetWorld()); It; ++It) { bHasSun = true; break; }
+	if (!bHasSun)
+	{
+		if (ADirectionalLight* Sun = GetWorld()->SpawnActor<ADirectionalLight>(FVector(0, 0, 1000), FRotator(-50.f, 30.f, 0.f)))
+		{
+			Sun->GetRootComponent()->SetMobility(EComponentMobility::Movable);
+			Sun->GetLightComponent()->SetIntensity(4.f);
+		}
 	}
 	SpawnOcean();
 	bBeginPlayDone = true;
