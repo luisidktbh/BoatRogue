@@ -296,6 +296,10 @@ void ABRObstacle::BuildPile(int32 InSeed)
 
 		Box.TopZ = BottomZ + 2.f * It.HalfH;
 		Done.Add(Box);
+
+		// Grow the hit area so shooting any visible piece counts
+		const float Reach = float(Box.C.Size() + FMath::Min(Box.Half.X, Box.Half.Y));
+		if (Reach > Collision->GetUnscaledSphereRadius()) Collision->SetSphereRadius(Reach);
 		CoinValue += S.RandRange(1, 2); // the whole pile pays out once, based on how many pieces it holds
 	}
 }
