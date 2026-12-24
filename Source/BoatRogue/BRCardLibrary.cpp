@@ -19,24 +19,39 @@ const TArray<FBRCardDef>& FBRCardLibrary::All()
 		            TEXT("Cards LEFT of me only"), TEXT("trigger on the way out.") };
 		Cards.Add(D);
 
-		D = FBRCardDef(); D.Type = EBRCardType::Explosive; D.Name = TEXT("Explosive"); D.Cost = 15;
+		D = FBRCardDef(); D.Type = EBRCardType::Explosive; D.Name = TEXT("Explosive"); D.Cost = 16;
 		D.Color = FLinearColor(0.95f, 0.35f, 0.10f);
-		D.Lines = { TEXT("Shots explode on hit."), TEXT("Radius +25% per card LEFT."), TEXT("Lightning to my RIGHT"), TEXT("arcs again from the blast.") };
+		D.Lines = { TEXT("Shots explode on hit."), TEXT("Other extra hits (like"), TEXT("lightning) explode too,"), TEXT("once.") };
 		Cards.Add(D);
 
 		D = FBRCardDef(); D.Type = EBRCardType::ChainLightning; D.Name = TEXT("Chain Lightning"); D.Cost = 16;
 		D.Color = FLinearColor(0.25f, 0.80f, 0.95f);
-		D.Lines = { TEXT("Hits arc to foes and trash."), TEXT("2 jumps, +1 per card RIGHT."), TEXT("Explosive to my RIGHT:"), TEXT("arcs explode too.") };
+		D.Lines = { TEXT("Hits arc to foes and trash,"), TEXT("2 jumps. Explosions zap"), TEXT("again too, once.") };
 		Cards.Add(D);
 
 		D = FBRCardDef(); D.Type = EBRCardType::Rock; D.Name = TEXT("Rock"); D.Cost = 10;
 		D.Color = FLinearColor(0.55f, 0.55f, 0.55f);
-		D.Lines = { TEXT("Heavy rocks: x2 damage,"), TEXT("but only 45% range."), TEXT("In the LEFTMOST slot:"), TEXT("x3 damage instead!") };
+		D.Lines = { TEXT("Heavy rocks: x2 damage,"), TEXT("but only 45% range."), TEXT("Cards RIGHT of me deal"), TEXT("x2 damage.") };
 		Cards.Add(D);
 
 		D = FBRCardDef(); D.Type = EBRCardType::Banana; D.Name = TEXT("Banana"); D.Cost = 12;
 		D.Color = FLinearColor(0.95f, 0.85f, 0.15f);
-		D.Lines = { TEXT("20% chance to crit (x2)."), TEXT("+0.5x crit damage for each"), TEXT("card to my LEFT.") };
+		D.Lines = { TEXT("20% chance to crit (x2)."), TEXT("Cards RIGHT of me deal"), TEXT("x2 damage.") };
+		Cards.Add(D);
+
+		D = FBRCardDef(); D.Type = EBRCardType::Tornado; D.Name = TEXT("Tornado"); D.Cost = 16;
+		D.Color = FLinearColor(0.55f, 0.70f, 0.75f);
+		D.Lines = { TEXT("Tornadoes pass through"), TEXT("foes. Fire much slower."), TEXT("Cards RIGHT of me trigger"), TEXT("on EVERY tornado hit.") };
+		Cards.Add(D);
+
+		D = FBRCardDef(); D.Type = EBRCardType::Cocktail; D.Name = TEXT("Cocktail"); D.Cost = 12;
+		D.Color = FLinearColor(0.85f, 0.25f, 0.55f);
+		D.Lines = { TEXT("x1.5 damage, but shots"), TEXT("wobble off aim."), TEXT("Cards RIGHT of me deal"), TEXT("x1.5 damage.") };
+		Cards.Add(D);
+
+		D = FBRCardDef(); D.Type = EBRCardType::DragonBreath; D.Name = TEXT("Dragon's Breath"); D.Cost = 14;
+		D.Color = FLinearColor(0.75f, 0.15f, 0.10f);
+		D.Lines = { TEXT("A short flame instead of"), TEXT("shots. Every tick sets off"), TEXT("your other cards."), TEXT("No Boomerang/Tornado.") };
 		Cards.Add(D);
 	}
 	return Cards;
@@ -83,55 +98,76 @@ FBRShotMods FBRCardLibrary::BuildShot(const TArray<EBRCardType>& Hand, const FBR
 {
 	FBRShotMods Mods;
 	Mods.Speed = Stats.ProjectileSpeed;
-	Mods.Out.Damage = Stats.BaseDamage;
-	Mods.Back.Damage = Stats.BaseDamage;
 	float RangeMult = 1.f;
 
-	const int32 N = Hand.Num();
-	const int32 BoomerangIndex = Hand.IndexOfByKey(EBRCardType::Boomerang);
+	// Dragon's Breath replaces the shot, so there is nothing for Boomerang or Tornado to change
+	Mods.bFlame = Hand.Contains(EBRCardType::DragonBreath);
+	const int32 BoomerangIndex = Mods.bFlame ? INDEX_NONE : Hand.IndexOfByKey(EBRCardType::Boomerang);
+	const int32 TornadoIndex = Mods.bFlame ? INDEX_NONE : Hand.IndexOfByKey(EBRCardType::Tornado);
 	Mods.bBoomerang = (BoomerangIndex != INDEX_NONE);
+	Mods.bTornado = (TornadoIndex != INDEX_NONE);
 
-	// Walk the hand from left to right. A card's POSITION changes how strong it is.
-	for (int32 i = 0; i < N; ++i)
+	// Walk the hand from left to right. A card's POSITION matters.
+	auto Build = [&](bool bBack, bool bRepeat)
 	{
-		const int32 Left = i;          // how many cards are to my left
-		const int32 Right = N - 1 - i; // how many cards are to my right
+		FBRPhaseEffects P;
+		P.Damage = Stats.BaseDamage;
+		P.BaseDamage = Stats.BaseDamage;
+		if (Mods.bTornado) P.Damage *= 0.8f; // per hit, and it hits many times
+		if (Mods.bFlame) P.Damage *= 1.4f;   // per tick
 
-		auto Apply = [&](FBRPhaseEffects& P)
+		float Boost = 1.f; // damage multiplier from the cards already passed (to the left)
+		for (int32 i = 0; i < Hand.Num(); ++i)
 		{
+			// On the way back only the cards RIGHT of the Boomerang trigger
+			if (bBack && i < BoomerangIndex) continue;
+			// On repeat tornado hits, explosions and lightning only trigger if RIGHT of the Tornado
+			const bool bTriggers = !bRepeat || i > TornadoIndex;
+
 			switch (Hand[i])
 			{
 			case EBRCardType::Explosive:
-				P.ExplodeRadius += 200.f * (1.f + 0.25f * Left);
-				if (P.ChainJumps > 0) P.bChainExplodes = true; // lightning to my left: its arcs explode
+				if (bTriggers) { P.ExplodeRadius = 200.f; P.ExplodeMult = Boost; }
 				break;
 			case EBRCardType::ChainLightning:
-				P.ChainJumps += 2 + Right;
-				if (P.ExplodeRadius > 0.f) P.ExplosionChainJumps += 2 + Right; // an Explosive to my left re-triggers me
+				if (bTriggers) { P.ChainJumps = 2; P.ChainMult = Boost; }
 				break;
 			case EBRCardType::Rock:
-				P.Damage *= (Left == 0) ? 3.f : 2.f;
+				P.Damage *= 2.f;
+				Boost *= 2.f;
 				break;
 			case EBRCardType::Banana:
 				P.CritChance += 0.20f;
-				P.CritMultiplier += 0.5f * Left;
+				Boost *= 2.f;
+				break;
+			case EBRCardType::Cocktail:
+				P.Damage *= 1.5f;
+				Boost *= 1.5f;
 				break;
 			default:
 				break;
 			}
-		};
-
-		if (!Mods.bBoomerang)        Apply(Mods.Out);
-		else if (i < BoomerangIndex) Apply(Mods.Out);   // left of boomerang: triggers once, on the way out
-		else if (i > BoomerangIndex)                    // right of boomerang: triggers on BOTH trips
-		{
-			Apply(Mods.Out);
-			Apply(Mods.Back);
 		}
+		return P;
+	};
 
-		if (Hand[i] == EBRCardType::Rock) RangeMult *= 0.45f; // once per card, even when re-triggered
+	Mods.Out = Build(false, false);
+	Mods.Back = Build(true, false);
+	Mods.OutRepeat = Build(false, true);
+	Mods.BackRepeat = Build(true, true);
+
+	for (const EBRCardType Card : Hand)
+	{
+		if (Card == EBRCardType::Rock) RangeMult *= 0.45f;
+		if (Card == EBRCardType::Cocktail && !Mods.bFlame) Mods.SpreadDegrees = 12.f;
+	}
+	if (Mods.bTornado)
+	{
+		Mods.FireRateMult = 0.4f;
+		Mods.Speed *= 0.3f;
 	}
 
 	Mods.Range = Stats.BaseRange * RangeMult;
+	if (Mods.bFlame) Mods.Range *= 0.37f; // a flame is much shorter than a cannon shot
 	return Mods;
 }

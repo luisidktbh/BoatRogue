@@ -292,24 +292,24 @@ void ABRHUD::DrawShop(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H)
 	{
 		FString Out = FString::Printf(TEXT("Damage %.0f"), P.Damage);
 		if (P.CritChance > 0.f)    Out += FString::Printf(TEXT("  |  Crit %.0f%% (x%.1f)"), P.CritChance * 100.f, P.CritMultiplier);
-		if (P.ExplodeRadius > 0.f) Out += FString::Printf(TEXT("  |  Explosion radius %.0f"), P.ExplodeRadius);
-		if (P.ChainJumps > 0)      Out += FString::Printf(TEXT("  |  Chain lightning x%d"), P.ChainJumps);
-		if (P.ExplosionChainJumps > 0) Out += FString::Printf(TEXT("  |  Blast lightning x%d"), P.ExplosionChainJumps);
-		if (P.bChainExplodes)      Out += TEXT("  |  Arcs explode");
+		if (P.ExplodeRadius > 0.f) Out += FString::Printf(TEXT("  |  Explosion %.0f"), P.BaseDamage * 0.6f * P.ExplodeMult);
+		if (P.ChainJumps > 0)      Out += FString::Printf(TEXT("  |  Lightning %.0f x%d"), P.BaseDamage * 0.5f * P.ChainMult, P.ChainJumps);
+		if (P.ExplodeRadius > 0.f && P.ChainJumps > 0) Out += TEXT("  |  Both chain");
 		return Out;
 	};
 	float PY = SY + SH + 18.f * S;
 	const FLinearColor PCol(0.7f, 1.f, 0.8f);
-	Txt(FString::Printf(TEXT("FIRING PREVIEW   Range %.0f  |  Fire rate %.1f/s"), M.Range, Boat->Stats.FireRate), CX0, PY, FLinearColor(1.f, 0.9f, 0.4f), 1.1f * S);
+	const float Rate = M.bFlame ? Boat->Stats.FireRate / (0.7f * 2.5f) : Boat->Stats.FireRate * M.FireRateMult;
+	Txt(FString::Printf(TEXT("FIRING PREVIEW   Range %.0f  |  %s %.1f/s"), M.Range, M.bFlame ? TEXT("Flame ticks") : TEXT("Fire rate"), Rate),
+	    CX0, PY, FLinearColor(1.f, 0.9f, 0.4f), 1.1f * S);
 	PY += 28.f * S;
+	auto Line = [&](const FString& Text) { Txt(Text, CX0, PY, PCol, 1.0f * S); PY += 26.f * S; };
+	Line(FString(M.bBoomerang ? TEXT("Way OUT:  ") : (M.bFlame ? TEXT("Flame:  ") : TEXT("Shot:  "))) + Describe(M.Out));
+	if (M.bTornado) Line(TEXT("   next tornado hits:  ") + Describe(M.OutRepeat));
 	if (M.bBoomerang)
 	{
-		Txt(TEXT("Way OUT:  ") + Describe(M.Out), CX0, PY, PCol, 1.0f * S);
-		Txt(TEXT("Way BACK: ") + Describe(M.Back), CX0, PY + 26.f * S, PCol, 1.0f * S);
-	}
-	else
-	{
-		Txt(TEXT("Shot:  ") + Describe(M.Out), CX0, PY, PCol, 1.0f * S);
+		Line(TEXT("Way BACK: ") + Describe(M.Back));
+		if (M.bTornado) Line(TEXT("   next tornado hits:  ") + Describe(M.BackRepeat));
 	}
 
 	if (!GM->ShopMessage.IsEmpty())

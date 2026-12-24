@@ -11,7 +11,7 @@
 #include "BRTypes.generated.h"
 
 UENUM(BlueprintType)
-enum class EBRCardType : uint8 { Boomerang, Explosive, ChainLightning, Rock, Banana };
+enum class EBRCardType : uint8 { Boomerang, Explosive, ChainLightning, Rock, Banana, Tornado, Cocktail, DragonBreath };
 
 UENUM(BlueprintType)
 enum class EBRStatUpgrade : uint8 { MaxHealth, MoveSpeed, CoinBonus, FireRate };
@@ -40,24 +40,31 @@ struct FBRBoatStats
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) float BaseRange = 1500.f;
 };
 
-// What a projectile does during one "phase" of its flight (outbound or return trip).
+// What a shot does when it hits something, during one trip (outbound or return).
 struct FBRPhaseEffects
 {
-	float Damage = 10.f;
+	float Damage = 10.f;           // the direct hit
+	float BaseDamage = 10.f;       // what explosions and lightning are based on
 	float CritChance = 0.f;        // 0..1
 	float CritMultiplier = 2.f;
 	float ExplodeRadius = 0.f;     // 0 = no explosion
+	float ExplodeMult = 1.f;       // boosted by damage cards to the LEFT of Explosive
 	int32 ChainJumps = 0;          // 0 = no chain lightning
-	int32 ExplosionChainJumps = 0; // lightning that fires AGAIN from the explosion (lightning right of Explosive)
-	bool bChainExplodes = false;   // every arc target also explodes (lightning left of Explosive)
+	float ChainMult = 1.f;         // boosted by damage cards to the LEFT of Chain Lightning
 };
 
-// Everything a fired projectile needs to know. Built from the card hand by FBRCardLibrary::BuildShot.
+// Everything a fired shot needs to know. Built from the card hand by FBRCardLibrary::BuildShot.
 struct FBRShotMods
 {
 	FBRPhaseEffects Out;
 	FBRPhaseEffects Back;
+	FBRPhaseEffects OutRepeat;     // Tornado: hits on something it already hit
+	FBRPhaseEffects BackRepeat;
 	bool bBoomerang = false;
+	bool bTornado = false;
+	bool bFlame = false;           // Dragon's Breath: a flame instead of shots
+	float SpreadDegrees = 0.f;     // Cocktail: shots wobble
+	float FireRateMult = 1.f;
 	float Speed = 2200.f;
 	float Range = 1500.f;
 };

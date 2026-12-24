@@ -54,6 +54,10 @@ ABRBoat::ABRBoat()
 	TurretMesh = MakeMesh(TEXT("TurretMesh"), BR::Shape(TEXT("Cylinder")), TurretPivot, FVector::ZeroVector,    FRotator::ZeroRotator, FVector(0.5f, 0.5f, 0.25f));
 	BarrelMesh = MakeMesh(TEXT("BarrelMesh"), BR::Shape(TEXT("Cube")),     TurretPivot, FVector(70, 0, 0),      FRotator::ZeroRotator, FVector(1.0f, 0.15f, 0.15f));
 
+	FlameMesh = MakeMesh(TEXT("FlameMesh"), BR::Shape(TEXT("Cone")), TurretPivot, FVector::ZeroVector, FRotator(90, 0, 0), FVector::OneVector);
+	FlameMesh->SetCastShadow(false);
+	FlameMesh->SetVisibility(false);
+
 	CameraArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraArm"));
 	CameraArm->SetupAttachment(RootComponent);
 	CameraArm->SetUsingAbsoluteRotation(true); // camera never spins with the boat
@@ -86,6 +90,7 @@ void ABRBoat::BeginPlay()
 	BR::Tint(CabinMesh,  FLinearColor(0.90f, 0.90f, 0.85f));
 	BR::Tint(TurretMesh, FLinearColor(0.40f, 0.40f, 0.45f));
 	BR::Tint(BarrelMesh, FLinearColor(0.12f, 0.12f, 0.12f));
+	BR::Tint(FlameMesh,  FLinearColor(1.f, 0.35f, 0.02f));
 }
 
 void ABRBoat::Tick(float DeltaSeconds)
@@ -153,26 +158,41 @@ void ABRBoat::Tick(float DeltaSeconds)
 	// Don't shoot while the mouse is busy with the cards
 	const ABRHUD* Hud = Cast<ABRHUD>(PC->GetHUD());
 	const bool bOnCards = Hud && Hud->IsUsingCards();
-	if (bPlaying && !bOnCards && Health > 0.f && FireCooldown <= 0.f && PC->IsInputKeyDown(EKeys::LeftMouseButton))
+	const bool bShooting = bPlaying && !bOnCards && Health > 0.f && PC->IsInputKeyDown(EKeys::LeftMouseButton);
+	const FBRShotMods Mods = FBRCardLibrary::BuildShot(Hand, Stats);
+
+	FlameMesh->SetVisibility(bShooting && Mods.bFlame);
+	if (bShooting && Mods.bFlame)
 	{
-		Fire();
-		FireCooldown = 1.f / FMath::Max(0.1f, Stats.FireRate);
+		// A flat, flickering fan from the barrel out to the flame's reach
+		const float Length = Mods.Range * FMath::FRandRange(0.92f, 1.05f);
+		FlameMesh->SetRelativeLocation(FVector(120.f + Length * 0.5f, 0.f, 0.f));
+		FlameMesh->SetRelativeScale3D(FVector(0.2f, Length * 0.95f / 100.f, Length / 100.f));
+	}
+
+	if (bShooting && FireCooldown <= 0.f)
+	{
+		Fire(Mods);
+		// The flame ticks every 0.7s; fire rate upgrades speed up both kinds
+		FireCooldown = Mods.bFlame ? 0.7f * 2.5f / FMath::Max(0.1f, Stats.FireRate)
+		                           : 1.f / FMath::Max(0.1f, Stats.FireRate * Mods.FireRateMult);
 	}
 }
 
-void ABRBoat::Fire()
+void ABRBoat::Fire(const FBRShotMods& Mods)
 {
-	const FBRShotMods Mods = FBRCardLibrary::BuildShot(Hand, Stats);
-	const FVector Origin = TurretPivot->GetComponentLocation() + AimDir * 150.f;
+	const float Wobble = FMath::FRandRange(-Mods.SpreadDegrees, Mods.SpreadDegrees);
+	const FVector Dir = AimDir.RotateAngleAxis(Wobble, FVector::UpVector);
+	const FVector Origin = TurretPivot->GetComponentLocation() + Dir * 150.f;
 
 	FActorSpawnParameters Params;
 	Params.Owner = this;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
 	UClass* Class = ProjectileClass ? ProjectileClass.Get() : ABRProjectile::StaticClass();
-	if (ABRProjectile* P = GetWorld()->SpawnActor<ABRProjectile>(Class, Origin, AimDir.Rotation(), Params))
+	if (ABRProjectile* P = GetWorld()->SpawnActor<ABRProjectile>(Class, Origin, Dir.Rotation(), Params))
 	{
-		P->InitPlayerShot(Mods, this, AimDir);
+		P->InitPlayerShot(Mods, this, Dir);
 	}
 }
 

@@ -45,6 +45,9 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boat Models") TObjectPtr<UStaticMeshComponent> TurretMesh;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boat Models") TObjectPtr<UStaticMeshComponent> BarrelMesh;
 
+	// Placeholder for the Dragon's Breath flame
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boat Models") TObjectPtr<UStaticMeshComponent> FlameMesh;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera") TObjectPtr<USpringArmComponent> CameraArm;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera") TObjectPtr<UCameraComponent> Camera;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boat") TObjectPtr<UFloatingPawnMovement> Movement;
@@ -60,7 +63,7 @@ public:
 	void ResetForRound();
 
 private:
-	void Fire();
+	void Fire(const FBRShotMods& Mods);
 
 	FVector AimDir = FVector::ForwardVector;
 	FVector SailVelocity = FVector::ZeroVector;

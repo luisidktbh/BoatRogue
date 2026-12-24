@@ -35,7 +35,24 @@ void ABRProjectile::InitPlayerShot(const FBRShotMods& InMods, AActor* InOwner, c
 	Dir = InDir.GetSafeNormal();
 	SetOwner(InOwner);
 	SetActorRotation(Dir.Rotation());
-	if (Mods.bBoomerang)
+	if (Mods.bFlame)
+	{
+		// The boat draws the flame; this only deals one tick of damage and disappears
+		Collision->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Mesh->SetVisibility(false);
+		FlameBurst();
+		SetLifeSpan(0.05f);
+		return;
+	}
+	if (Mods.bTornado)
+	{
+		Collision->SetSphereRadius(110.f); // placeholder tornado: an upside-down cone
+		Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone")));
+		Mesh->SetRelativeScale3D(FVector(1.8f, 1.8f, 2.2f));
+		Mesh->SetRelativeRotation(FRotator(0.f, 0.f, 180.f));
+		BR::Tint(Mesh, FLinearColor(0.65f, 0.75f, 0.8f));
+	}
+	else if (Mods.bBoomerang)
 	{
 		Mesh->SetRelativeScale3D(FVector(0.9f, 0.25f, 0.1f)); // flat bar placeholder
 		BR::Tint(Mesh, FLinearColor(0.9f, 0.55f, 0.15f));
@@ -61,6 +78,8 @@ void ABRProjectile::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
+	if (Mods.bFlame) return;
+
 	if (bReturning)
 	{
 		AActor* Boat = GetOwner();
@@ -75,7 +94,8 @@ void ABRProjectile::Tick(float DeltaSeconds)
 	AddActorWorldOffset(Delta);
 	Travelled += Delta.Size();
 
-	if (Mods.bBoomerang) Mesh->AddLocalRotation(FRotator(0.f, 900.f * DeltaSeconds, 0.f));
+	if (Mods.bBoomerang || Mods.bTornado) Mesh->AddWorldRotation(FRotator(0.f, 900.f * DeltaSeconds, 0.f));
+	if (Mods.bTornado) TornadoHits();
 
 	if (!bReturning && Travelled >= Mods.Range)
 	{
@@ -88,6 +108,8 @@ void ABRProjectile::StartReturn()
 {
 	bReturning = true;
 	HitActors.Empty(); // enemies can be hit again on the way back
+	NextTornadoHit.Empty();
+	if (Mods.bTornado) return; // it checks what it touches every frame anyway
 
 	// Anything we're touching right now won't send a new overlap event, so hit it here
 	TArray<AActor*> Touching;
@@ -103,7 +125,7 @@ void ABRProjectile::StartReturn()
 void ABRProjectile::OnOverlap(UPrimitiveComponent*, AActor* Other, UPrimitiveComponent*, int32, bool, const FHitResult&)
 {
 	if (!Other || Other == this || Other == GetOwner() || Other->IsA<ABRProjectile>()) return;
-	if (HitActors.Contains(Other)) return;
+	if (!Mods.bTornado && HitActors.Contains(Other)) return;
 
 	ABRObstacle* Obstacle = Cast<ABRObstacle>(Other);
 
@@ -111,7 +133,7 @@ void ABRProjectile::OnOverlap(UPrimitiveComponent*, AActor* Other, UPrimitiveCom
 	{
 		if (Other->IsA<ABREnemy>())
 		{
-			HitTarget(Other);
+			if (!Mods.bTornado) HitTarget(Other); // tornadoes hit from Tick
 		}
 		else if (Obstacle)
 		{
@@ -123,7 +145,7 @@ void ABRProjectile::OnOverlap(UPrimitiveComponent*, AActor* Other, UPrimitiveCom
 			}
 			else
 			{
-				HitTarget(Other); // trash and mines
+				if (!Mods.bTornado) HitTarget(Other); // trash and mines
 			}
 		}
 	}
@@ -143,23 +165,74 @@ void ABRProjectile::OnOverlap(UPrimitiveComponent*, AActor* Other, UPrimitiveCom
 
 void ABRProjectile::HitTarget(AActor* Target)
 {
+	const bool bFirst = !HitActors.Contains(Target);
 	HitActors.Add(Target);
-	const FBRPhaseEffects P = bReturning ? Mods.Back : Mods.Out;
+	const FBRPhaseEffects P = bReturning ? (bFirst ? Mods.Back : Mods.BackRepeat) : (bFirst ? Mods.Out : Mods.OutRepeat);
 
 	const bool bCrit = FMath::FRand() < P.CritChance;
-	const float Dmg = P.Damage * (bCrit ? P.CritMultiplier : 1.f);
+	const float Crit = bCrit ? P.CritMultiplier : 1.f;
+	const float ArcDmg = P.BaseDamage * Crit * 0.5f * P.ChainMult;
+	const float BlastDmg = P.BaseDamage * Crit * 0.6f * P.ExplodeMult;
+	const bool bBoth = P.ChainJumps > 0 && P.ExplodeRadius > 0.f;
 	const FVector Loc = Target->GetActorLocation();
 
-	DealDamage(Target, Dmg, bCrit);
-	if (P.ChainJumps > 0) Chain(Loc, Target, Dmg * 0.5f, P.ChainJumps, FColor::Cyan, P.bChainExplodes ? P.ExplodeRadius : 0.f); // 1st arc: the hit
+	DealDamage(Target, P.Damage * Crit, bCrit);
+	// Explosive + Lightning set each other off once: arcs explode, and the blast zaps again
+	if (P.ChainJumps > 0) Chain(Loc, Target, ArcDmg, P.ChainJumps, FColor::Cyan, bBoth ? P.ExplodeRadius : 0.f, BlastDmg);
 	if (P.ExplodeRadius > 0.f)
 	{
 		FVector BlastAt = Loc;
-		AActor* Caught = Explode(Loc, Dmg * 0.6f, P.ExplodeRadius, Target, BlastAt);
-		if (P.ExplosionChainJumps > 0) Chain(BlastAt, Caught, Dmg * 0.5f, P.ExplosionChainJumps, FColor::Magenta); // 2nd arc: the blast
+		AActor* Caught = Explode(Loc, BlastDmg, P.ExplodeRadius, Target, BlastAt);
+		if (bBoth) Chain(BlastAt, Caught, ArcDmg, P.ChainJumps, FColor::Magenta);
 	}
 
-	if (!Mods.bBoomerang) Destroy(); // boomerangs pierce
+	// boomerangs and tornadoes pierce
+	if (!Mods.bBoomerang && !Mods.bTornado && !Mods.bFlame) Destroy();
+}
+
+void ABRProjectile::TornadoHits()
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	TArray<AActor*> Touching;
+	Collision->GetOverlappingActors(Touching);
+	for (AActor* A : Touching)
+	{
+		if (!IsValid(A)) continue;
+		const ABRObstacle* O = Cast<ABRObstacle>(A);
+		if (!A->IsA<ABREnemy>() && !(O && !O->IsSolid() && !O->IsDone())) continue;
+		float& Next = NextTornadoHit.FindOrAdd(A);
+		if (Now < Next) continue;
+		Next = Now + 0.25f;
+		HitTarget(A);
+	}
+}
+
+void ABRProjectile::FlameBurst()
+{
+	const AActor* Boat = GetOwner();
+	if (!Boat) return;
+	const FVector From = Boat->GetActorLocation();
+	const float MinDot = FMath::Cos(FMath::DegreesToRadians(28.f)); // how wide the flame is
+
+	TArray<AActor*> Targets;
+	auto Consider = [&](AActor* A, float Radius)
+	{
+		FVector To = A->GetActorLocation() - From;
+		To.Z = 0.f;
+		const float Dist = To.Size();
+		if (Dist - Radius > Mods.Range + 150.f) return; // 150 = length of the barrel
+		if (Dist > Radius && FVector::DotProduct(To / Dist, Dir) < MinDot) return;
+		Targets.Add(A);
+	};
+	for (TActorIterator<ABREnemy> It(GetWorld()); It; ++It) Consider(*It, 95.f);
+	for (TActorIterator<ABRObstacle> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsSolid() && !It->IsDone()) Consider(*It, It->GetSize());
+	}
+	for (AActor* A : Targets)
+	{
+		if (IsValid(A)) HitTarget(A); // an earlier explosion may already have destroyed it
+	}
 }
 
 void ABRProjectile::DealDamage(AActor* Target, float Amount, bool bCrit)
@@ -210,7 +283,8 @@ AActor* ABRProjectile::Explode(const FVector& At, float Dmg, float Radius, AActo
 	return Closest;
 }
 
-void ABRProjectile::Chain(const FVector& From, AActor* First, float Dmg, int32 Jumps, const FColor& Color, float ArcBlastRadius)
+void ABRProjectile::Chain(const FVector& From, AActor* First, float Dmg, int32 Jumps, const FColor& Color,
+                          float ArcBlastRadius, float ArcBlastDamage)
 {
 	TSet<AActor*> Visited;
 	Visited.Add(First);
@@ -244,7 +318,7 @@ void ABRProjectile::Chain(const FVector& From, AActor* First, float Dmg, int32 J
 		if (ArcBlastRadius > 0.f)
 		{
 			FVector Unused;
-			Explode(Next, Dmg * 0.6f, ArcBlastRadius, Best, Unused); // these blasts don't arc again, so it can't loop forever
+			Explode(Next, ArcBlastDamage, ArcBlastRadius, Best, Unused); // these blasts don't arc again, so it can't loop forever
 		}
 		Cur = Next;
 	}
