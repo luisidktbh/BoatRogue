@@ -1,4 +1,6 @@
 # BoatRogue notes
 
-- When a card or upgrade is added or changed in `Source/BoatRogue/BRCardLibrary.cpp`, update `docs/make_card_sheet.py`,
-  rebuild `BoatRogue_Cards.xlsx` with it and send the new file to the owner.
+- When a card or upgrade is added or changed in `Source/BoatRogue/BRCardLibrary.cpp`, update the owner's Google Sheet
+  "BoatRogue Cards" (id `1kYcZMcxXTqDPV8IfZeAKkqHAzghS6WTsxSnvmBUIeS0`, tabs "Cards" and "Upgrades") with the Google Sheets tools.
+  Read it first, so the owner's own edits are kept. Also update `docs/make_card_sheet.py`.
+- If Google Sheets isn't connected, rebuild `BoatRogue_Cards.xlsx` with that script and send the file instead.
