@@ -8,6 +8,7 @@
 #include "BRObstacle.generated.h"
 
 class USphereComponent;
+class UPointLightComponent;
 
 UCLASS()
 class ABRObstacle : public AActor
@@ -44,6 +45,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Custom Models") TObjectPtr<UStaticMesh> MineModel;
 	UPROPERTY(EditAnywhere, Category = "Custom Models") float CustomModelScale = 1.f;
 
+	// ---- The mine's pulsing red light ----
+	UPROPERTY(EditAnywhere, Category = "Mine Light") FLinearColor MineLightColor = FLinearColor(1.f, 0.03f, 0.02f);
+	UPROPERTY(EditAnywhere, Category = "Mine Light") float MineLightBrightness = 12.f; // at the peak of a pulse
+	UPROPERTY(EditAnywhere, Category = "Mine Light") float MineLightRadius = 350.f;    // how far it reaches
+	UPROPERTY(EditAnywhere, Category = "Mine Light") float MinePulsesPerSecond = 1.f;
+
 	// Trash is built as a PILE: one object made of several pieces that settles into a natural heap.
 	// Radius (in game units) of the biggest trash piece. Everything else is sized relative to it.
 	UPROPERTY(EditAnywhere, Category = "Custom Models") float TrashLargestRadius = 90.f;
@@ -59,6 +66,11 @@ private:
 	void Explode();
 	void BuildPile(int32 InSeed);
 	void BuildIsland(int32 InSeed);
+	void AddMineLight(float TopZ);
+	void PulseMineLight(float Time);
+
+	UPROPERTY() TObjectPtr<UPointLightComponent> MineLight;
+	UPROPERTY() TArray<TObjectPtr<class UMaterialInstanceDynamic>> MineMaterials; // glow along with the light
 
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PileMeshes;
 	// Pieces that touch each other are grouped, and each group rides the waves as one

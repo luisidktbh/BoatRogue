@@ -8,6 +8,8 @@
 #include "StaticMeshResources.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "DrawDebugHelpers.h"
@@ -41,6 +43,8 @@ ABRObstacle::ABRObstacle()
 	// Use the island models in Content/Islands automatically if they exist (BP_Obstacle can override them)
 	static ConstructorHelpers::FObjectFinderOptional<UStaticMesh> DefaultIsland(TEXT("/Game/Islands/SM_Island.SM_Island"));
 	static ConstructorHelpers::FObjectFinderOptional<UStaticMesh> DefaultPalm(TEXT("/Game/Islands/SM_Palm.SM_Palm"));
+	static ConstructorHelpers::FObjectFinderOptional<UStaticMesh> DefaultMine(TEXT("/Game/Mines/SB_SeaMine.SB_SeaMine"));
+	MineModel = DefaultMine.Get();
 	IslandModel = DefaultIsland.Get();
 	PalmModel = DefaultPalm.Get();
 }
@@ -65,6 +69,25 @@ void ABRObstacle::Setup(EBRObstacleType InType, float InSize, int32 InSeed)
 	if (Type == EBRObstacleType::Island && IslandModel)
 	{
 		BuildIsland(InSeed);
+		return;
+	}
+
+	if (Type == EBRObstacleType::Mine && MineModel)
+	{
+		// Sized to the mine's hit area and centred, so its random heading turns it on the spot
+		const FBoxSphereBounds B = MineModel->GetBounds();
+		const float Fit = Size / FMath::Max(1.f, float(FMath::Max(B.BoxExtent.X, B.BoxExtent.Y))) * CustomModelScale;
+		const float Lift = Size * 0.2f; // middle of the mine sits a little above the water
+		BodyMesh->SetStaticMesh(MineModel);
+		BodyMesh->SetRelativeScale3D(FVector(Fit));
+		BodyMesh->SetRelativeLocation(FVector(-B.Origin.X * Fit, -B.Origin.Y * Fit, Lift - B.Origin.Z * Fit));
+		DetailMesh->SetVisibility(false);
+
+		for (int32 i = 0; i < BodyMesh->GetNumMaterials(); ++i)
+		{
+			if (UMaterialInstanceDynamic* M = BodyMesh->CreateAndSetMaterialInstanceDynamic(i)) MineMaterials.Add(M);
+		}
+		AddMineLight(Lift + float(B.BoxExtent.Z) * Fit);
 		return;
 	}
 
@@ -139,8 +162,33 @@ void ABRObstacle::Setup(EBRObstacleType InType, float InSize, int32 InSeed)
 		DetailMesh->SetRelativeScale3D(FVector(Size * 0.35f / 100.f));
 		DetailMesh->SetRelativeLocation(FVector(0, 0, Size * 0.65f));
 		BR::Tint(DetailMesh, FLinearColor(0.95f, 0.10f, 0.10f));
+		AddMineLight(Size * 0.82f);
 		break;
 	}
+}
+
+void ABRObstacle::AddMineLight(float TopZ)
+{
+	MineLight = NewObject<UPointLightComponent>(this);
+	MineLight->SetupAttachment(Visual); // rides the waves with the mine
+	MineLight->SetRelativeLocation(FVector(0.f, 0.f, TopZ + 15.f));
+	MineLight->bUseInverseSquaredFalloff = false; // keeps the brightness numbers small and predictable
+	MineLight->LightFalloffExponent = 3.f;
+	MineLight->AttenuationRadius = MineLightRadius;
+	MineLight->LightColor = MineLightColor.ToFColor(true);
+	MineLight->CastShadows = false; // cheap, for mobile later
+	MineLight->Intensity = 0.f;
+	MineLight->RegisterComponent();
+}
+
+void ABRObstacle::PulseMineLight(float Time)
+{
+	if (!MineLight) return;
+	// BobPhase differs per mine, so they don't all blink together
+	const float Wave = 0.5f + 0.5f * FMath::Sin(Time * MinePulsesPerSecond * 2.f * PI + BobPhase);
+	const float Pulse = Wave * Wave * Wave; // short bright flash, longer dim pause
+	MineLight->SetIntensity(MineLightBrightness * Pulse);
+	for (UMaterialInstanceDynamic* M : MineMaterials) M->SetScalarParameterValue(TEXT("Glow"), Pulse);
 }
 
 namespace
@@ -414,6 +462,8 @@ void ABRObstacle::Tick(float DeltaSeconds)
 		}
 		return;
 	}
+
+	PulseMineLight(Time);
 
 	const FVector Here = GetActorLocation();
 	Visual->SetRelativeLocation(FVector(0.f, 0.f, BR::WaveHeight(Here.X, Here.Y, Time)));
