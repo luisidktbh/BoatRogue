@@ -45,6 +45,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Custom Models") TObjectPtr<UStaticMesh> MineModel;
 	UPROPERTY(EditAnywhere, Category = "Custom Models") float CustomModelScale = 1.f;
 
+	// Height of the middle of your mine model above the water. Lower number = sits deeper.
+	UPROPERTY(EditAnywhere, Category = "Custom Models") float MineHeight = -5.f;
+
 	// ---- The mine's pulsing red light ----
 	UPROPERTY(EditAnywhere, Category = "Mine Light") FLinearColor MineLightColor = FLinearColor(1.f, 0.03f, 0.02f);
 	UPROPERTY(EditAnywhere, Category = "Mine Light") float MineLightBrightness = 12.f; // at the peak of a pulse

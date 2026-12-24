@@ -77,7 +77,7 @@ void ABRObstacle::Setup(EBRObstacleType InType, float InSize, int32 InSeed)
 		// Sized to the mine's hit area and centred, so its random heading turns it on the spot
 		const FBoxSphereBounds B = MineModel->GetBounds();
 		const float Fit = Size / FMath::Max(1.f, float(FMath::Max(B.BoxExtent.X, B.BoxExtent.Y))) * CustomModelScale;
-		const float Lift = Size * 0.2f; // middle of the mine sits a little above the water
+		const float Lift = MineHeight; // where the middle of the mine sits (change it in BP_Obstacle)
 		BodyMesh->SetStaticMesh(MineModel);
 		BodyMesh->SetRelativeScale3D(FVector(Fit));
 		BodyMesh->SetRelativeLocation(FVector(-B.Origin.X * Fit, -B.Origin.Y * Fit, Lift - B.Origin.Z * Fit));
