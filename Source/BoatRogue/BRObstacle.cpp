@@ -37,6 +37,12 @@ ABRObstacle::ABRObstacle()
 	ShapeCube = BR::Shape(TEXT("Cube"));
 	ShapeCone = BR::Shape(TEXT("Cone"));
 	ShapeCylinder = BR::Shape(TEXT("Cylinder"));
+
+	// Use the island models in Content/Islands automatically if they exist (BP_Obstacle can override them)
+	static ConstructorHelpers::FObjectFinderOptional<UStaticMesh> DefaultIsland(TEXT("/Game/Islands/SM_Island.SM_Island"));
+	static ConstructorHelpers::FObjectFinderOptional<UStaticMesh> DefaultPalm(TEXT("/Game/Islands/SM_Palm.SM_Palm"));
+	IslandModel = DefaultIsland.Get();
+	PalmModel = DefaultPalm.Get();
 }
 
 void ABRObstacle::Setup(EBRObstacleType InType, float InSize, int32 InSeed)
@@ -53,6 +59,12 @@ void ABRObstacle::Setup(EBRObstacleType InType, float InSize, int32 InSeed)
 	if (Type == EBRObstacleType::Trash)
 	{
 		BuildPile(InSeed);
+		return;
+	}
+
+	if (Type == EBRObstacleType::Island && IslandModel)
+	{
+		BuildIsland(InSeed);
 		return;
 	}
 
@@ -158,6 +170,61 @@ namespace
 		}
 		const int32 Faces[36] = { 0,1,3, 0,3,2,  4,6,7, 4,7,5,  0,4,5, 0,5,1,  2,3,7, 2,7,6,  0,2,6, 0,6,4,  1,5,7, 1,7,3 };
 		Indices.Append(Faces, 36);
+	}
+}
+
+// Stretches your island model to match this island's size, then scatters palms on it
+void ABRObstacle::BuildIsland(int32 InSeed)
+{
+	FRandomStream S(InSeed);
+	DetailMesh->SetVisibility(false);
+
+	const FBoxSphereBounds B = IslandModel->GetBounds();
+	const float HalfWidth = FMath::Max(1.f, float(FMath::Max(B.BoxExtent.X, B.BoxExtent.Y)));
+	const float Wide = Size / HalfWidth * CustomModelScale;                  // fits the area the boat bumps into
+	const float Height = 70.f + Size * 0.1f;                                 // kept fairly flat so palms stand out
+	const float Tall = Height / FMath::Max(1.f, float(B.BoxExtent.Z) * 2.f);
+	const float Bottom = -20.f;                                              // a little under water
+
+	BodyMesh->SetStaticMesh(IslandModel);
+	BodyMesh->SetRelativeScale3D(FVector(Wide, Wide, Tall));
+	BodyMesh->SetRelativeLocation(FVector(-B.Origin.X * Wide, -B.Origin.Y * Wide,
+	                                      Bottom - (B.Origin.Z - B.BoxExtent.Z) * Tall));
+
+	if (!PalmModel) return;
+	const FBoxSphereBounds PB = PalmModel->GetBounds();
+	const float PalmTall = FMath::Max(1.f, float(PB.BoxExtent.Z) * 2.f);
+
+	const int32 Wanted = FMath::Clamp(FMath::RoundToInt(Size / 220.f) + S.RandRange(-1, 1), 1, 4);
+	TArray<FVector2D> Spots;
+	for (int32 Try = 0; Try < 40 && Spots.Num() < Wanted; ++Try)
+	{
+		const float Ang = S.FRandRange(0.f, 2.f * PI);
+		const float Dist = FMath::Sqrt(S.FRand()) * Size * 0.6f;
+		const FVector2D Spot(FMath::Cos(Ang) * Dist, FMath::Sin(Ang) * Dist);
+
+		bool bTooClose = false;
+		for (const FVector2D& Other : Spots) bTooClose |= FVector2D::Distance(Spot, Other) < 180.0;
+		if (bTooClose) continue;
+		Spots.Add(Spot);
+
+		const float Scale = PalmHeight * S.FRandRange(0.75f, 1.2f) / PalmTall;
+		const FRotator Rot(S.FRandRange(-6.f, 6.f), S.FRandRange(0.f, 360.f), S.FRandRange(-6.f, 6.f));
+		const float Edge = Dist / Size;
+		const float Ground = Bottom + Height * (1.f - 0.5f * Edge * Edge); // the island gets lower toward the edge
+
+		// Line up the bottom-middle of the model with the spot, wherever its pivot happens to be
+		const FVector Foot(PB.Origin.X * Scale, PB.Origin.Y * Scale, (PB.Origin.Z - PB.BoxExtent.Z) * Scale);
+
+		UStaticMeshComponent* Palm = NewObject<UStaticMeshComponent>(this);
+		Palm->SetupAttachment(Visual);
+		Palm->SetStaticMesh(PalmModel);
+		Palm->SetRelativeScale3D(FVector(Scale));
+		Palm->SetRelativeRotation(Rot);
+		Palm->SetRelativeLocation(FVector(Spot.X, Spot.Y, Ground - 10.f) - Rot.RotateVector(Foot));
+		Palm->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Palm->RegisterComponent();
+		PileMeshes.Add(Palm);
 	}
 }
 

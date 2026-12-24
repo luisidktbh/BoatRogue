@@ -35,6 +35,9 @@ public:
 
 	// ---- Put your own 3D models here (in a Blueprint child, BP_Obstacle) ----
 	UPROPERTY(EditAnywhere, Category = "Custom Models") TObjectPtr<UStaticMesh> IslandModel;
+	// Scattered on top of the island model, a few per island
+	UPROPERTY(EditAnywhere, Category = "Custom Models") TObjectPtr<UStaticMesh> PalmModel;
+	UPROPERTY(EditAnywhere, Category = "Custom Models") float PalmHeight = 320.f; // in game units
 	UPROPERTY(EditAnywhere, Category = "Custom Models") TObjectPtr<UStaticMesh> WreckageModel;
 	// Add every trash model here; each piece of trash picks one at random.
 	UPROPERTY(EditAnywhere, Category = "Custom Models") TArray<TObjectPtr<UStaticMesh>> TrashModels;
@@ -55,6 +58,7 @@ private:
 
 	void Explode();
 	void BuildPile(int32 InSeed);
+	void BuildIsland(int32 InSeed);
 
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> PileMeshes;
 	// Pieces that touch each other are grouped, and each group rides the waves as one
