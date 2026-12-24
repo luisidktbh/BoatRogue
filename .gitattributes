@@ -1,2 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Unreal assets are binary: never convert or merge them
+*.uasset binary
+*.umap binary
