@@ -151,7 +151,7 @@ void ABRProjectile::HitTarget(AActor* Target)
 	const FVector Loc = Target->GetActorLocation();
 
 	DealDamage(Target, Dmg, bCrit);
-	if (P.ChainJumps > 0) Chain(Loc, Target, Dmg * 0.5f, P.ChainJumps, FColor::Cyan); // 1st arc: the hit
+	if (P.ChainJumps > 0) Chain(Loc, Target, Dmg * 0.5f, P.ChainJumps, FColor::Cyan, P.bChainExplodes ? P.ExplodeRadius : 0.f); // 1st arc: the hit
 	if (P.ExplodeRadius > 0.f)
 	{
 		FVector BlastAt = Loc;
@@ -210,7 +210,7 @@ AActor* ABRProjectile::Explode(const FVector& At, float Dmg, float Radius, AActo
 	return Closest;
 }
 
-void ABRProjectile::Chain(const FVector& From, AActor* First, float Dmg, int32 Jumps, const FColor& Color)
+void ABRProjectile::Chain(const FVector& From, AActor* First, float Dmg, int32 Jumps, const FColor& Color, float ArcBlastRadius)
 {
 	TSet<AActor*> Visited;
 	Visited.Add(First);
@@ -241,6 +241,11 @@ void ABRProjectile::Chain(const FVector& From, AActor* First, float Dmg, int32 J
 		DrawDebugLine(GetWorld(), Cur + FVector(0, 0, 60), Next + FVector(0, 0, 60), Color, false, 0.25f, 0, 6.f);
 #endif
 		DealDamage(Best, Dmg, false);
+		if (ArcBlastRadius > 0.f)
+		{
+			FVector Unused;
+			Explode(Next, Dmg * 0.6f, ArcBlastRadius, Best, Unused); // these blasts don't arc again, so it can't loop forever
+		}
 		Cur = Next;
 	}
 }

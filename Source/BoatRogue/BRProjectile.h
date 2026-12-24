@@ -36,7 +36,8 @@ private:
 	void DealDamage(AActor* Target, float Amount, bool bCrit);
 	// Returns the closest thing the blast caught (or Direct if it caught nothing else), and where it was
 	AActor* Explode(const FVector& At, float Dmg, float Radius, AActor* Direct, FVector& OutAt);
-	void Chain(const FVector& From, AActor* First, float Dmg, int32 Jumps, const FColor& Color);
+	// ArcBlastRadius > 0 makes every arc target explode
+	void Chain(const FVector& From, AActor* First, float Dmg, int32 Jumps, const FColor& Color, float ArcBlastRadius = 0.f);
 
 	FBRShotMods Mods;
 	bool bFromPlayer = false;

@@ -267,7 +267,7 @@ void ABRHUD::DrawShop(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H)
 	const float HY = BY + BH + 50.f * S;
 	TxtCentered(TEXT("YOUR HAND - order matters! Hold a card to drag it."),
 	            W * 0.5f, HY - 30.f * S, FLinearColor(0.9f, 0.9f, 0.9f), 1.1f * S);
-	const float CW = 230.f * S, CH = 170.f * S, CGap = 16.f * S;
+	const float CW = 230.f * S, CH = 210.f * S, CGap = 16.f * S;
 	const float CTotal = ABRBoat::MaxCards * CW + (ABRBoat::MaxCards - 1) * CGap;
 	const float CX0 = (W - CTotal) * 0.5f;
 	const float SY = HY + CH + 12.f * S, SH = 52.f * S;
@@ -295,6 +295,7 @@ void ABRHUD::DrawShop(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H)
 		if (P.ExplodeRadius > 0.f) Out += FString::Printf(TEXT("  |  Explosion radius %.0f"), P.ExplodeRadius);
 		if (P.ChainJumps > 0)      Out += FString::Printf(TEXT("  |  Chain lightning x%d"), P.ChainJumps);
 		if (P.ExplosionChainJumps > 0) Out += FString::Printf(TEXT("  |  Blast lightning x%d"), P.ExplosionChainJumps);
+		if (P.bChainExplodes)      Out += TEXT("  |  Arcs explode");
 		return Out;
 	};
 	float PY = SY + SH + 18.f * S;

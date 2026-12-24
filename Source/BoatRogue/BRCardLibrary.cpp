@@ -26,7 +26,7 @@ const TArray<FBRCardDef>& FBRCardLibrary::All()
 
 		D = FBRCardDef(); D.Type = EBRCardType::ChainLightning; D.Name = TEXT("Chain Lightning"); D.Cost = 16;
 		D.Color = FLinearColor(0.25f, 0.80f, 0.95f);
-		D.Lines = { TEXT("Hits arc to nearby foes"), TEXT("and trash (2 jumps)."), TEXT("+1 jump for each card"), TEXT("to my RIGHT.") };
+		D.Lines = { TEXT("Hits arc to foes and trash."), TEXT("2 jumps, +1 per card RIGHT."), TEXT("Explosive to my RIGHT:"), TEXT("arcs explode too.") };
 		Cards.Add(D);
 
 		D = FBRCardDef(); D.Type = EBRCardType::Rock; D.Name = TEXT("Rock"); D.Cost = 10;
@@ -103,6 +103,7 @@ FBRShotMods FBRCardLibrary::BuildShot(const TArray<EBRCardType>& Hand, const FBR
 			{
 			case EBRCardType::Explosive:
 				P.ExplodeRadius += 200.f * (1.f + 0.25f * Left);
+				if (P.ChainJumps > 0) P.bChainExplodes = true; // lightning to my left: its arcs explode
 				break;
 			case EBRCardType::ChainLightning:
 				P.ChainJumps += 2 + Right;
