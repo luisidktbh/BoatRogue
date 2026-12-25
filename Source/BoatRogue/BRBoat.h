@@ -30,7 +30,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Boat") FBRBoatStats Stats;
 	UPROPERTY(EditAnywhere, Category = "Boat") TSubclassOf<ABRProjectile> ProjectileClass;
 	UPROPERTY(EditAnywhere, Category = "Camera") float CameraDistance = 3200.f;
-	UPROPERTY(EditAnywhere, Category = "Camera") float CameraPitch = -55.f;  // -90 = straight down, -45 = more sideways
+	UPROPERTY(EditAnywhere, Category = "Camera") float CameraPitch = -47.f;  // -90 = straight down, -45 = more sideways
 
 	UPROPERTY(BlueprintReadOnly, Category = "Boat") float Health = 100.f;
 
