@@ -298,43 +298,60 @@ void ABRHUD::DrawPlayingHud(ABRGameMode* GM, ABRBoat* Boat, float S, float W, fl
 void ABRHUD::DrawShop(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H)
 {
 	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.80f), 0.f, 0.f, W, H);
-	TxtCentered(TEXT("ITEM SHOP"), W * 0.5f, 24.f * S, FLinearColor(1.f, 0.85f, 0.2f), 2.4f * S);
-	TxtCentered(FString::Printf(TEXT("Coins: %d"), GM->Coins), W * 0.5f, 72.f * S, FLinearColor(1.f, 0.8f, 0.1f), 1.5f * S);
+	S = FMath::Min(S, W / 1720.f); // shrink on narrow screens so everything still fits
+	TxtCentered(TEXT("ITEM SHOP"), W * 0.5f, 16.f * S, FLinearColor(1.f, 0.85f, 0.2f), 2.2f * S);
+	TxtCentered(FString::Printf(TEXT("Coins: %d"), GM->Coins), W * 0.5f, 64.f * S, FLinearColor(1.f, 0.8f, 0.1f), 1.5f * S);
 
-	// ---- Offers ----
-	const float OW = 250.f * S, OH = 290.f * S, OGap = 20.f * S;
-	const float OTotal = GM->Offers.Num() * OW + FMath::Max(0, GM->Offers.Num() - 1) * OGap;
-	const float OX0 = (W - OTotal) * 0.5f;
-	const float OY = 110.f * S;
+	//  [ NEXT ROUND ] [        CARDS        ]   [ firing ]
+	//  [   REROLL   ] [                     ]   [ preview]
+	//  [  CHAKRAS  ] [       UPGRADES       ]   [        ]
+	const float X0 = (W - 1690.f * S) * 0.5f;
+	const float TopY = 105.f * S, TopH = 250.f * S;
+	const float BotY = 365.f * S, BotH = 265.f * S;
+	const float OW = 230.f * S, OH = 230.f * S, OGap = 16.f * S;
+	const FLinearColor Box(0.08f, 0.09f, 0.12f, 0.95f), Edge(1.f, 1.f, 1.f, 0.25f);
+
+	// ---- Buttons (top left) ----
+	auto Button = [&](float Y, const FString& Text, const FLinearColor& Idle, const FLinearColor& Over, EBRHudAction Action)
+	{
+		const float BW = 220.f * S, BH = 120.f * S;
+		Panel(X0, Y, BW, BH, Hover(X0, Y, BW, BH) ? Over : Idle, FLinearColor::White, 2.f * S);
+		TxtCentered(Text, X0 + BW * 0.5f, Y + BH * 0.5f - 12.f * S, FLinearColor::White, 1.3f * S);
+		AddButton(X0, Y, BW, BH, Action, 0);
+	};
+	Button(TopY, TEXT("NEXT ROUND"), FLinearColor(0.12f, 0.5f, 0.18f), FLinearColor(0.2f, 0.65f, 0.25f), EBRHudAction::NextRound);
+	Button(TopY + 130.f * S, FString::Printf(TEXT("REROLL  (%d)"), GM->RerollCost),
+	       FLinearColor(0.2f, 0.2f, 0.35f), FLinearColor(0.3f, 0.3f, 0.5f), EBRHudAction::Reroll);
+
+	// ---- Boxes ----
+	const float CardsX = X0 + 230.f * S, ChakraW = 400.f * S, UpX = X0 + 410.f * S;
+	Panel(CardsX, TopY, 760.f * S, TopH, Box, Edge, 2.f * S);
+	Panel(X0, BotY, ChakraW, BotH, Box, Edge, 2.f * S);
+	Panel(UpX, BotY, 580.f * S, BotH, Box, Edge, 2.f * S);
+	Txt(FString::Printf(TEXT("CHAKRAS   (holding %d / %d)"), Boat->Chakras.Num(), ABRBoat::MaxChakras),
+	    X0 + 10.f * S, BotY + 6.f * S, FLinearColor(0.85f, 0.6f, 1.f), 1.0f * S);
+	Txt(TEXT("UPGRADES"), UpX + 10.f * S, BotY + 6.f * S, FLinearColor(0.5f, 0.9f, 0.6f), 1.0f * S);
+
+	// ---- Offers: cards on top, chakra bottom left, upgrades bottom right ----
+	int32 NumCards = 0, NumChakras = 0, NumUpgrades = 0;
 	for (int32 i = 0; i < GM->Offers.Num(); ++i)
 	{
 		const FBRShopOffer& O = GM->Offers[i];
-		const float X = OX0 + i * (OW + OGap);
-		const bool bHover = Hover(X, OY, OW, OH) && !O.bSold;
+		float X, Y;
+		if (O.bIsCard)        { X = CardsX + 19.f * S + NumCards++ * (OW + OGap); Y = TopY + 10.f * S; }
+		else if (O.bIsChakra) { X = X0 + 85.f * S + NumChakras++ * (OW + OGap);   Y = BotY + 28.f * S; }
+		else                  { X = UpX + 52.f * S + NumUpgrades++ * (OW + OGap); Y = BotY + 28.f * S; }
+
+		const bool bHover = Hover(X, Y, OW, OH) && !O.bSold;
 		const bool bAfford = GM->Coins >= O.Cost;
-		DrawCardFace(X, OY, OW, OH, O.Def, S, false, bHover,
+		DrawCardFace(X, Y, OW, OH, O.Def, S, false, bHover,
 		             FString::Printf(TEXT("Cost: %d"), O.Cost),
 		             bAfford ? FLinearColor(1.f, 0.85f, 0.2f) : FLinearColor(0.9f, 0.3f, 0.3f), O.bSold);
-		AddButton(X, OY, OW, OH, EBRHudAction::Buy, i);
-	}
-
-	// ---- Reroll / Next round ----
-	const float BY = OY + OH + 18.f * S, BW = 300.f * S, BH = 54.f * S;
-	{
-		const float X = W * 0.5f - BW - 20.f * S;
-		Panel(X, BY, BW, BH, Hover(X, BY, BW, BH) ? FLinearColor(0.3f, 0.3f, 0.5f) : FLinearColor(0.2f, 0.2f, 0.35f), FLinearColor::White, 2.f * S);
-		TxtCentered(FString::Printf(TEXT("REROLL  (%d coins)"), GM->RerollCost), X + BW * 0.5f, BY + 14.f * S, FLinearColor::White, 1.3f * S);
-		AddButton(X, BY, BW, BH, EBRHudAction::Reroll, 0);
-	}
-	{
-		const float X = W * 0.5f + 20.f * S;
-		Panel(X, BY, BW, BH, Hover(X, BY, BW, BH) ? FLinearColor(0.2f, 0.65f, 0.25f) : FLinearColor(0.12f, 0.5f, 0.18f), FLinearColor::White, 2.f * S);
-		TxtCentered(TEXT("NEXT ROUND  (Space)"), X + BW * 0.5f, BY + 14.f * S, FLinearColor::White, 1.3f * S);
-		AddButton(X, BY, BW, BH, EBRHudAction::NextRound, 0);
+		AddButton(X, Y, OW, OH, EBRHudAction::Buy, i);
 	}
 
 	// ---- Hand (drag to reorder, drag onto the bar to sell) ----
-	const float HY = BY + BH + 50.f * S;
+	const float HY = 675.f * S;
 	TxtCentered(TEXT("YOUR HAND - order matters! Hold a card to drag it."),
 	            W * 0.5f, HY - 30.f * S, FLinearColor(0.9f, 0.9f, 0.9f), 1.1f * S);
 	const float CW = 230.f * S, CH = 210.f * S, CGap = 16.f * S;
@@ -354,39 +371,48 @@ void ABRHUD::DrawShop(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H)
 		: FString(TEXT("Drag a card here to sell it for half price"));
 	TxtCentered(SellText, W * 0.5f, SY + 14.f * S, FLinearColor::White, 1.2f * S);
 
-	// ---- Firing preview: updates live while you drag ----
+	// ---- Firing preview (right side): updates live while you drag ----
 	TArray<EBRCardType> PreviewHand;
 	for (int32 i : Order) PreviewHand.Add(Boat->Hand[i]);
 	const FBRShotMods M = FBRCardLibrary::BuildShot(PreviewHand, Boat->Stats);
-	auto Describe = [](const FBRPhaseEffects& P) -> FString
+
+	const float PX = X0 + 1000.f * S;
+	float PY = TopY + 10.f * S;
+	Panel(PX, TopY, 690.f * S, BotY + BotH - TopY, Box, Edge, 2.f * S);
+	auto Line = [&](const FString& Text, const FLinearColor& Color) { Txt(Text, PX + 14.f * S, PY, Color, 1.0f * S); PY += 25.f * S; };
+
+	auto Section = [&](const TCHAR* Title, const FBRPhaseEffects& P)
 	{
-		FString Out = FString::Printf(TEXT("Damage %.0f"), P.Damage);
-		if (P.CritChance > 0.f)    Out += FString::Printf(TEXT("  |  Crit %.0f%% (x%.1f)"), P.CritChance * 100.f, P.CritMultiplier);
-		if (P.ExplodeRadius > 0.f) Out += FString::Printf(TEXT("  |  Explosion %.0f"), P.BaseDamage * 0.6f * P.ExplodeMult);
-		if (P.ChainJumps > 0)      Out += FString::Printf(TEXT("  |  Lightning %.0f x%d"), P.BaseDamage * 0.5f * P.ChainMult, P.ChainJumps);
-		if (P.ExplodeRadius > 0.f && P.ChainJumps > 0) Out += TEXT("  |  Both chain");
-		return Out;
+		TArray<FString> Parts;
+		Parts.Add(FString::Printf(TEXT("Damage %.0f"), P.Damage));
+		if (P.CritChance > 0.f)    Parts.Add(FString::Printf(TEXT("Crit %.0f%% (x%.1f)"), P.CritChance * 100.f, P.CritMultiplier));
+		if (P.ExplodeRadius > 0.f) Parts.Add(FString::Printf(TEXT("Explosion %.0f"), P.BaseDamage * 0.6f * P.ExplodeMult));
+		if (P.ChainJumps > 0)      Parts.Add(FString::Printf(TEXT("Lightning %.0f x%d"), P.BaseDamage * 0.5f * P.ChainMult, P.ChainJumps));
+		if (P.ExplodeRadius > 0.f && P.ChainJumps > 0) Parts.Add(TEXT("Both chain"));
+
+		Line(Title, FLinearColor::White);
+		FString Row;
+		for (const FString& Part : Parts)
+		{
+			if (!Row.IsEmpty() && Row.Len() + Part.Len() > 50) { Line(TEXT("   ") + Row, FLinearColor(0.7f, 1.f, 0.8f)); Row.Reset(); }
+			Row += (Row.IsEmpty() ? TEXT("") : TEXT("  |  ")) + Part;
+		}
+		Line(TEXT("   ") + Row, FLinearColor(0.7f, 1.f, 0.8f));
 	};
-	float PY = SY + SH + 18.f * S;
-	const FLinearColor PCol(0.7f, 1.f, 0.8f);
+
 	const float Rate = M.bFlame ? Boat->Stats.FireRate / (0.7f * 2.5f) : Boat->Stats.FireRate * M.FireRateMult;
-	Txt(FString::Printf(TEXT("FIRING PREVIEW   Range %.0f  |  %s %.1f/s"), M.Range, M.bFlame ? TEXT("Flame ticks") : TEXT("Fire rate"), Rate),
-	    CX0, PY, FLinearColor(1.f, 0.9f, 0.4f), 1.1f * S);
-	PY += 28.f * S;
-	auto Line = [&](const FString& Text) { Txt(Text, CX0, PY, PCol, 1.0f * S); PY += 26.f * S; };
-	Line(FString(M.bBoomerang ? TEXT("Way OUT:  ") : (M.bFlame ? TEXT("Flame:  ") : TEXT("Shot:  "))) + Describe(M.Out));
-	if (M.bTornado || M.bCannon) Line(TEXT("   extra hits:  ") + Describe(M.OutRepeat));
-	if (M.bMultishot) Line(TEXT("Side shots (x2):  ") + Describe(FBRCardLibrary::BuildSideShot(PreviewHand, Boat->Stats).Out));
+	Line(TEXT("FIRING PREVIEW"), FLinearColor(1.f, 0.9f, 0.4f));
+	Line(FString::Printf(TEXT("Range %.0f  |  %s %.1f/s"), M.Range, M.bFlame ? TEXT("Flame ticks") : TEXT("Fire rate"), Rate), FLinearColor(1.f, 0.9f, 0.4f));
+	PY += 8.f * S;
+
+	Section(M.bBoomerang ? TEXT("Way OUT") : (M.bFlame ? TEXT("Flame") : TEXT("Shot")), M.Out);
+	if (M.bTornado || M.bCannon) Section(TEXT("Extra hits"), M.OutRepeat);
 	if (M.bBoomerang)
 	{
-		Line(TEXT("Way BACK: ") + Describe(M.Back));
-		if (M.bTornado || M.bCannon) Line(TEXT("   extra hits:  ") + Describe(M.BackRepeat));
+		Section(TEXT("Way BACK"), M.Back);
+		if (M.bTornado || M.bCannon) Section(TEXT("Extra hits on the way back"), M.BackRepeat);
 	}
-
-	FString Held = TEXT("Chakras held:");
-	for (const EBRChakra C : Boat->Chakras) Held += TEXT("  ") + FBRCardLibrary::ChakraDef(C).Name;
-	if (Boat->Chakras.Num() == 0) Held += TEXT("  none");
-	TxtCentered(Held, W * 0.5f, H - 80.f * S, FLinearColor(0.85f, 0.6f, 1.f), 1.1f * S);
+	if (M.bMultishot) Section(TEXT("Each side shot"), FBRCardLibrary::BuildSideShot(PreviewHand, Boat->Stats).Out);
 
 	if (!GM->ShopMessage.IsEmpty())
 	{
