@@ -53,6 +53,21 @@ const TArray<FBRCardDef>& FBRCardLibrary::All()
 		D.Color = FLinearColor(0.75f, 0.15f, 0.10f);
 		D.Lines = { TEXT("A short flame instead of"), TEXT("shots. Every tick sets off"), TEXT("your other cards."), TEXT("No Boomerang/Tornado.") };
 		Cards.Add(D);
+
+		D = FBRCardDef(); D.Type = EBRCardType::Cannon; D.Name = TEXT("Cannon"); D.Cost = 15;
+		D.Color = FLinearColor(0.30f, 0.30f, 0.36f);
+		D.Lines = { TEXT("Slow cannon balls that"), TEXT("explode after 1 second."), TEXT("Cards RIGHT of me trigger"), TEXT("on everything it blasts.") };
+		Cards.Add(D);
+
+		D = FBRCardDef(); D.Type = EBRCardType::Lifeboat; D.Name = TEXT("Lifeboat"); D.Cost = 12;
+		D.Color = FLinearColor(0.90f, 0.50f, 0.10f);
+		D.Lines = { TEXT("If you sink, come back"), TEXT("with 20% health."), TEXT("Used up when it saves you.") };
+		Cards.Add(D);
+
+		D = FBRCardDef(); D.Type = EBRCardType::Multishot; D.Name = TEXT("Multishot"); D.Cost = 18;
+		D.Color = FLinearColor(0.35f, 0.40f, 0.85f);
+		D.Lines = { TEXT("Fire 3 projectiles"), TEXT("(each does 60% damage"), TEXT("on the two sides). Only"), TEXT("cards RIGHT of me affect"), TEXT("the side shots.") };
+		Cards.Add(D);
 	}
 	return Cards;
 }
@@ -89,9 +104,60 @@ FBRCardDef FBRCardLibrary::UpgradeDef(EBRStatUpgrade Upgrade, int32 TimesBought)
 		D.Name = TEXT("Quick Loader"); D.Cost = 10;
 		D.Lines = { TEXT("UPGRADE"), TEXT("+12% fire rate") };
 		break;
+	case EBRStatUpgrade::Armor:
+		D.Name = TEXT("Armor Plating"); D.Cost = 10;
+		D.Lines = { TEXT("UPGRADE"), TEXT("-5% damage taken") };
+		break;
+	case EBRStatUpgrade::Range:
+		D.Name = TEXT("Gunpowder Surplus"); D.Cost = 8;
+		D.Lines = { TEXT("UPGRADE"), TEXT("+15% range") };
+		break;
+	case EBRStatUpgrade::BulletSpeed:
+		D.Name = TEXT("Rifled Barrel"); D.Cost = 8;
+		D.Lines = { TEXT("UPGRADE"), TEXT("+10% bullet speed") };
+		break;
 	}
 	D.Cost += 4 * TimesBought;   // each upgrade gets pricier every time you buy it
 	return D;
+}
+
+FBRCardDef FBRCardLibrary::ChakraDef(EBRChakra Chakra)
+{
+	FBRCardDef D;
+	D.Color = FLinearColor(0.50f, 0.20f, 0.70f);
+	switch (Chakra)
+	{
+	case EBRChakra::Sacral:
+		D.Name = TEXT("Sacral Chakra"); D.Cost = 8;
+		D.Lines = { TEXT("SINGLE USE (key 1 or 2)"), TEXT("The next enemy to attack"), TEXT("you fights for you"), TEXT("until it dies.") };
+		break;
+	case EBRChakra::Base:
+		D.Name = TEXT("Base Chakra"); D.Cost = 8;
+		D.Lines = { TEXT("SINGLE USE (key 1 or 2)"), TEXT("Immune to damage"), TEXT("for 8 seconds.") };
+		break;
+	case EBRChakra::ThirdEye:
+		D.Name = TEXT("Third Eye Chakra"); D.Cost = 6;
+		D.Lines = { TEXT("SINGLE USE (key 1 or 2)"), TEXT("See through the night"), TEXT("until the round ends.") };
+		break;
+	}
+	return D;
+}
+
+FBRShotMods FBRCardLibrary::BuildSideShot(const TArray<EBRCardType>& Hand, const FBRBoatStats& Stats)
+{
+	TArray<EBRCardType> Right;
+	const int32 Multi = Hand.IndexOfByKey(EBRCardType::Multishot);
+	for (int32 i = Multi + 1; Multi != INDEX_NONE && i < Hand.Num(); ++i)
+	{
+		if (Hand[i] != EBRCardType::Multishot) Right.Add(Hand[i]);
+	}
+	FBRShotMods Side = BuildShot(Right, Stats);
+	for (FBRPhaseEffects* P : { &Side.Out, &Side.Back, &Side.OutRepeat, &Side.BackRepeat })
+	{
+		P->Damage *= 0.6f;
+		P->BaseDamage *= 0.6f;
+	}
+	return Side;
 }
 
 FBRShotMods FBRCardLibrary::BuildShot(const TArray<EBRCardType>& Hand, const FBRBoatStats& Stats)
@@ -100,12 +166,21 @@ FBRShotMods FBRCardLibrary::BuildShot(const TArray<EBRCardType>& Hand, const FBR
 	Mods.Speed = Stats.ProjectileSpeed;
 	float RangeMult = 1.f;
 
-	// Dragon's Breath replaces the shot, so there is nothing for Boomerang or Tornado to change
+	// Dragon's Breath replaces the shot, so there is nothing for Boomerang, Tornado, Cannon or Multishot to change
 	Mods.bFlame = Hand.Contains(EBRCardType::DragonBreath);
 	const int32 BoomerangIndex = Mods.bFlame ? INDEX_NONE : Hand.IndexOfByKey(EBRCardType::Boomerang);
-	const int32 TornadoIndex = Mods.bFlame ? INDEX_NONE : Hand.IndexOfByKey(EBRCardType::Tornado);
+	int32 TornadoIndex = Mods.bFlame ? INDEX_NONE : Hand.IndexOfByKey(EBRCardType::Tornado);
+	int32 CannonIndex = Mods.bFlame ? INDEX_NONE : Hand.IndexOfByKey(EBRCardType::Cannon);
+	// Tornado and Cannon are different kinds of shot: the one further LEFT wins
+	if (TornadoIndex != INDEX_NONE && CannonIndex != INDEX_NONE)
+	{
+		if (TornadoIndex < CannonIndex) CannonIndex = INDEX_NONE; else TornadoIndex = INDEX_NONE;
+	}
+	const int32 GateIndex = TornadoIndex != INDEX_NONE ? TornadoIndex : CannonIndex;
 	Mods.bBoomerang = (BoomerangIndex != INDEX_NONE);
 	Mods.bTornado = (TornadoIndex != INDEX_NONE);
+	Mods.bCannon = (CannonIndex != INDEX_NONE);
+	Mods.bMultishot = !Mods.bFlame && Hand.Contains(EBRCardType::Multishot);
 
 	// Walk the hand from left to right. A card's POSITION matters.
 	auto Build = [&](bool bBack, bool bRepeat)
@@ -115,14 +190,16 @@ FBRShotMods FBRCardLibrary::BuildShot(const TArray<EBRCardType>& Hand, const FBR
 		P.BaseDamage = Stats.BaseDamage;
 		if (Mods.bTornado) P.Damage *= 0.8f; // per hit, and it hits many times
 		if (Mods.bFlame) P.Damage *= 1.4f;   // per tick
+		if (Mods.bCannon) P.Damage *= 1.5f;  // the blast
 
 		float Boost = 1.f; // damage multiplier from the cards already passed (to the left)
 		for (int32 i = 0; i < Hand.Num(); ++i)
 		{
 			// On the way back only the cards RIGHT of the Boomerang trigger
 			if (bBack && i < BoomerangIndex) continue;
-			// On repeat tornado hits, explosions and lightning only trigger if RIGHT of the Tornado
-			const bool bTriggers = !bRepeat || i > TornadoIndex;
+			// "Repeat" = extra tornado hits, or everything after the first thing a cannon ball blasts.
+			// Explosions and lightning only trigger on those if they are RIGHT of the Tornado / Cannon.
+			const bool bTriggers = !bRepeat || i > GateIndex;
 
 			switch (Hand[i])
 			{
@@ -165,6 +242,11 @@ FBRShotMods FBRCardLibrary::BuildShot(const TArray<EBRCardType>& Hand, const FBR
 	{
 		Mods.FireRateMult = 0.4f;
 		Mods.Speed *= 0.3f;
+	}
+	if (Mods.bCannon)
+	{
+		Mods.FireRateMult = 0.5f;
+		Mods.Speed *= 0.45f;
 	}
 
 	Mods.Range = Stats.BaseRange * RangeMult;

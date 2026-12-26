@@ -5,6 +5,8 @@
 #include "BRCardLibrary.h"
 #include "BRHUD.h"
 #include "BRWaves.h"
+#include "BREnemy.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -58,6 +60,15 @@ ABRBoat::ABRBoat()
 	FlameMesh->SetCastShadow(false);
 	FlameMesh->SetVisibility(false);
 
+	NightLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("NightLight"));
+	NightLight->SetupAttachment(BodyRoot);
+	NightLight->SetRelativeLocation(FVector(0.f, 0.f, 260.f));
+	NightLight->bUseInverseSquaredFalloff = false;
+	NightLight->LightColor = FColor(255, 190, 110);
+	NightLight->AttenuationRadius = 1000.f;
+	NightLight->CastShadows = false;
+	NightLight->Intensity = 0.f;
+
 	CameraArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraArm"));
 	CameraArm->SetupAttachment(RootComponent);
 	CameraArm->SetUsingAbsoluteRotation(true); // camera never spins with the boat
@@ -104,12 +115,14 @@ void ABRBoat::Tick(float DeltaSeconds)
 	BodyRoot->SetWorldRotation(BR::WaveTilt(Here.X, Here.Y, Time) * GetActorQuat());
 
 	InvulnTimer = FMath::Max(0.f, InvulnTimer - DeltaSeconds);
+	ShieldTimer = FMath::Max(0.f, ShieldTimer - DeltaSeconds);
 	FireCooldown -= DeltaSeconds;
 
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	ABRGameMode* GM = GetWorld()->GetAuthGameMode<ABRGameMode>();
 	if (!PC || !GM) return;
 	const bool bPlaying = (GM->Phase == EBRPhase::Playing);
+	NightLight->SetIntensity(NightLightBrightness * GM->GetNight());
 
 	// ---- Aim: where does the mouse ray hit the water plane? ----
 	FVector RayOrigin, RayDir;
@@ -181,8 +194,19 @@ void ABRBoat::Tick(float DeltaSeconds)
 
 void ABRBoat::Fire(const FBRShotMods& Mods)
 {
-	const float Wobble = FMath::FRandRange(-Mods.SpreadDegrees, Mods.SpreadDegrees);
-	const FVector Dir = AimDir.RotateAngleAxis(Wobble, FVector::UpVector);
+	SpawnShot(Mods, 0.f);
+	if (Mods.bMultishot)
+	{
+		const FBRShotMods Side = FBRCardLibrary::BuildSideShot(Hand, Stats);
+		SpawnShot(Side, -14.f);
+		SpawnShot(Side, 14.f);
+	}
+}
+
+void ABRBoat::SpawnShot(const FBRShotMods& Mods, float AngleDegrees)
+{
+	const float Angle = AngleDegrees + FMath::FRandRange(-Mods.SpreadDegrees, Mods.SpreadDegrees);
+	const FVector Dir = AimDir.RotateAngleAxis(Angle, FVector::UpVector);
 	const FVector Origin = TurretPivot->GetComponentLocation() + Dir * 150.f;
 
 	FActorSpawnParameters Params;
@@ -198,14 +222,38 @@ void ABRBoat::Fire(const FBRShotMods& Mods)
 
 float ABRBoat::TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser)
 {
-	if (Health <= 0.f || InvulnTimer > 0.f) return 0.f;
+	if (Health <= 0.f) return 0.f;
 
+	// Sacral Chakra: whoever attacks next joins you instead
+	if (bCharmArmed)
+	{
+		ABREnemy* Attacker = Cast<ABREnemy>(DamageCauser);
+		if (!Attacker && DamageCauser) Attacker = Cast<ABREnemy>(DamageCauser->GetOwner()); // a gunboat's bullet
+		if (IsValid(Attacker) && !Attacker->IsAlly())
+		{
+			Attacker->BecomeAlly();
+			bCharmArmed = false;
+			return 0.f;
+		}
+	}
+	if (InvulnTimer > 0.f || ShieldTimer > 0.f) return 0.f;
+
+	DamageAmount *= Stats.DamageTaken;
 	Health -= DamageAmount;
 	InvulnTimer = 0.35f;
 #if ENABLE_DRAW_DEBUG
 	DrawDebugString(GetWorld(), GetActorLocation() + FVector(0, 0, 200), FString::Printf(TEXT("-%d"), FMath::RoundToInt(DamageAmount)),
 	                nullptr, FColor::Red, 0.8f, false, 1.6f);
 #endif
+	if (Health <= 0.f && Hand.Contains(EBRCardType::Lifeboat))
+	{
+		Hand.RemoveSingle(EBRCardType::Lifeboat); // used up
+		Health = Stats.MaxHealth * 0.2f;
+		InvulnTimer = 2.f;
+#if ENABLE_DRAW_DEBUG
+		DrawDebugString(GetWorld(), GetActorLocation() + FVector(0, 0, 320), TEXT("LIFEBOAT!"), nullptr, FColor::Orange, 2.f, false, 2.f);
+#endif
+	}
 	if (Health <= 0.f)
 	{
 		Health = 0.f;
@@ -246,11 +294,38 @@ void ABRBoat::ApplyUpgrade(EBRStatUpgrade Upgrade)
 	case EBRStatUpgrade::MoveSpeed: Stats.MoveSpeed *= 1.10f; break;
 	case EBRStatUpgrade::CoinBonus: Stats.CoinMultiplier += 0.25f; break;
 	case EBRStatUpgrade::FireRate:  Stats.FireRate *= 1.12f; break;
+	case EBRStatUpgrade::Armor:     Stats.DamageTaken *= 0.95f; break;
+	case EBRStatUpgrade::Range:     Stats.BaseRange *= 1.15f; break;
+	case EBRStatUpgrade::BulletSpeed: Stats.ProjectileSpeed *= 1.10f; break;
 	}
+}
+
+bool ABRBoat::AddChakra(EBRChakra Chakra)
+{
+	if (Chakras.Num() >= MaxChakras) return false;
+	Chakras.Add(Chakra);
+	return true;
+}
+
+void ABRBoat::UseChakra(int32 Index)
+{
+	ABRGameMode* GM = GetWorld()->GetAuthGameMode<ABRGameMode>();
+	if (!GM || GM->Phase != EBRPhase::Playing || !Chakras.IsValidIndex(Index)) return;
+	switch (Chakras[Index])
+	{
+	case EBRChakra::Sacral:
+		if (bCharmArmed) return; // already waiting for an attacker: don't waste it
+		bCharmArmed = true;
+		break;
+	case EBRChakra::Base:     ShieldTimer = 8.f; break;
+	case EBRChakra::ThirdEye: GM->bNightSight = true; break;
+	}
+	Chakras.RemoveAt(Index);
 }
 
 void ABRBoat::ResetForRound()
 {
+	ShieldTimer = 0.f;
 	Health = FMath::Min(Stats.MaxHealth, Health + Stats.MaxHealth * 0.25f); // small heal between rounds
 	SailVelocity = FVector::ZeroVector; // position is kept: the voyage continues where it left off
 	FireCooldown = 0.2f;

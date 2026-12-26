@@ -4,6 +4,7 @@
 #include "BRPlayerController.h"
 #include "BRGameMode.h"
 #include "BRHUD.h"
+#include "BRBoat.h"
 #include "InputCoreTypes.h"
 
 ABRPlayerController::ABRPlayerController()
@@ -45,6 +46,12 @@ void ABRPlayerController::PlayerTick(float DeltaTime)
 		{
 			Hud->HandleRelease(X, Y);
 		}
+	}
+
+	if (ABRBoat* Boat = Cast<ABRBoat>(GetPawn()))
+	{
+		if (WasInputKeyJustPressed(EKeys::One)) Boat->UseChakra(0);
+		if (WasInputKeyJustPressed(EKeys::Two)) Boat->UseChakra(1);
 	}
 
 	if (GM->Phase == EBRPhase::Shop && (WasInputKeyJustPressed(EKeys::SpaceBar) || WasInputKeyJustPressed(EKeys::Enter)))

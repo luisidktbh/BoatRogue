@@ -19,6 +19,7 @@ public:
 
 	void InitPlayerShot(const FBRShotMods& InMods, AActor* InOwner, const FVector& InDir);
 	void InitEnemyShot(float InDamage, float InSpeed, float InRange, const FVector& InDir);
+	void InitAllyShot(float InDamage, float InSpeed, float InRange, const FVector& InDir); // charmed gunboat
 
 	virtual void Tick(float DeltaSeconds) override;
 
@@ -34,6 +35,8 @@ private:
 	void HitTarget(AActor* Target);
 	void TornadoHits();  // hits whatever is inside the tornado, again and again
 	void FlameBurst();   // Dragon's Breath: one tick of flame
+	void CannonBlast();  // the cannon ball's fuse ran out
+	TArray<AActor*> FindHittable(const FVector& At, float Radius) const;
 	void StartReturn();
 	void DealDamage(AActor* Target, float Amount, bool bCrit);
 	// Returns the closest thing the blast caught (or Direct if it caught nothing else), and where it was
@@ -45,6 +48,10 @@ private:
 	FBRShotMods Mods;
 	bool bFromPlayer = false;
 	bool bReturning = false;
+	bool bFromAlly = false;
+	bool bStuck = false;       // cannon ball waiting for its fuse
+	bool bBlastFirst = true;
+	float Fuse = 1.f;
 	float Travelled = 0.f;
 	FVector Dir = FVector::ForwardVector;
 	TSet<TWeakObjectPtr<AActor>> HitActors;

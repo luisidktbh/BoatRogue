@@ -35,6 +35,7 @@ public:
 
 private:
 	void DrawPlayingHud(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H);
+	void DrawNight(ABRBoat* Boat, float Night, float W, float H); // darkness outside the boat's light
 	void DrawEnemyArrow(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H);
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> DefaultArrow; // built-in red arrow image
 	void DrawShop(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H);

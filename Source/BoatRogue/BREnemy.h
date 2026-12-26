@@ -25,6 +25,10 @@ public:
 	virtual float TakeDamage(float DamageAmount, struct FDamageEvent const& DamageEvent,
 	                         AController* EventInstigator, AActor* DamageCauser) override;
 
+	// Sacral Chakra: this enemy switches sides and fights for you until it dies
+	void BecomeAlly();
+	bool IsAlly() const { return bAlly; }
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Enemy") TObjectPtr<USphereComponent> Collision;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Enemy") TObjectPtr<USceneComponent> Visual; // rides the waves
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Enemy") TObjectPtr<UStaticMeshComponent> BodyMesh;
@@ -48,6 +52,8 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMesh> ShapeCylinder;
 
 	float Damage = 12.f;
+	float MaxHealth = 30.f;
+	bool bAlly = false;
 	int32 RoundNum = 1;
 	float ContactTimer = 0.f;
 	float FireTimer = 1.5f;

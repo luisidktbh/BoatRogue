@@ -11,10 +11,14 @@
 #include "BRTypes.generated.h"
 
 UENUM(BlueprintType)
-enum class EBRCardType : uint8 { Boomerang, Explosive, ChainLightning, Rock, Banana, Tornado, Cocktail, DragonBreath };
+enum class EBRCardType : uint8 { Boomerang, Explosive, ChainLightning, Rock, Banana, Tornado, Cocktail, DragonBreath, Cannon, Lifeboat, Multishot };
 
 UENUM(BlueprintType)
-enum class EBRStatUpgrade : uint8 { MaxHealth, MoveSpeed, CoinBonus, FireRate };
+enum class EBRStatUpgrade : uint8 { MaxHealth, MoveSpeed, CoinBonus, FireRate, Armor, Range, BulletSpeed };
+
+// Single-use items (like Balatro's tarot cards). Held in two slots, used with keys 1 and 2.
+UENUM(BlueprintType)
+enum class EBRChakra : uint8 { Sacral, Base, ThirdEye };
 
 UENUM(BlueprintType)
 enum class EBREnemyType : uint8 { Shark, Gunboat };
@@ -38,6 +42,7 @@ struct FBRBoatStats
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) float BaseDamage = 10.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) float ProjectileSpeed = 2200.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) float BaseRange = 1500.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) float DamageTaken = 1.f;       // armor lowers this
 };
 
 // What a shot does when it hits something, during one trip (outbound or return).
@@ -63,6 +68,8 @@ struct FBRShotMods
 	bool bBoomerang = false;
 	bool bTornado = false;
 	bool bFlame = false;           // Dragon's Breath: a flame instead of shots
+	bool bCannon = false;          // Cannon: a ball that explodes after a second
+	bool bMultishot = false;       // fires two extra shots (see BuildSideShot)
 	float SpreadDegrees = 0.f;     // Cocktail: shots wobble
 	float FireRateMult = 1.f;
 	float Speed = 2200.f;
@@ -82,6 +89,8 @@ struct FBRCardDef
 struct FBRShopOffer
 {
 	bool bIsCard = true;
+	bool bIsChakra = false;
+	EBRChakra Chakra = EBRChakra::Base;
 	EBRCardType Card = EBRCardType::Rock;
 	EBRStatUpgrade Upgrade = EBRStatUpgrade::MaxHealth;
 	FBRCardDef Def;

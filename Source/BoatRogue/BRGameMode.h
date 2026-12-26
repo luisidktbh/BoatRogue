@@ -44,6 +44,14 @@ public:
 	// One extra pile is allowed every this many rounds (0 = never).
 	UPROPERTY(EditAnywhere, Category = "Tuning", meta = (ClampMin = "0")) int32 RoundsPerExtraTrash = 2;
 
+	// ---- Day and night (the clock only runs while a round is being played) ----
+	UPROPERTY(EditAnywhere, Category = "Night", meta = (ClampMin = "1")) float DaySeconds = 40.f;
+	UPROPERTY(EditAnywhere, Category = "Night", meta = (ClampMin = "0.1")) float TwilightSeconds = 6.f; // fading in or out
+	UPROPERTY(EditAnywhere, Category = "Night", meta = (ClampMin = "1")) float NightSeconds = 30.f;
+	float CycleTime = 0.f;
+	bool bNightSight = false; // Third Eye Chakra
+	float GetNight() const;   // 0 = day, 1 = full night
+
 	// ---- Run state (read by the HUD) ----
 	int32 TrashLeft = 0;
 	EBRPhase Phase = EBRPhase::Playing;
@@ -104,5 +112,5 @@ private:
 	bool bBeginPlayDone = false;
 	bool bRunStarted = false;
 	float SpawnTimer = 0.f;
-	int32 UpgradeBuys[4] = { 0, 0, 0, 0 };
+	int32 UpgradeBuys[7] = { 0, 0, 0, 0, 0, 0, 0 };
 };

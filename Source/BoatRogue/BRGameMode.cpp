@@ -84,10 +84,23 @@ ABRBoat* ABRGameMode::GetBoat() const
 	return Cast<ABRBoat>(UGameplayStatics::GetPlayerPawn(this, 0));
 }
 
+float ABRGameMode::GetNight() const
+{
+	const float Fade = FMath::Max(0.1f, TwilightSeconds);
+	const float T = FMath::Fmod(CycleTime, DaySeconds + NightSeconds + 2.f * Fade);
+	if (T < DaySeconds) return 0.f;
+	if (T < DaySeconds + Fade) return (T - DaySeconds) / Fade;                 // dusk
+	if (T < DaySeconds + Fade + NightSeconds) return 1.f;
+	return 1.f - (T - DaySeconds - Fade - NightSeconds) / Fade;               // dawn
+}
+
 int32 ABRGameMode::CountAliveEnemies() const
 {
 	int32 Count = 0;
-	for (TActorIterator<ABREnemy> It(GetWorld()); It; ++It) ++Count;
+	for (TActorIterator<ABREnemy> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsAlly()) ++Count; // charmed allies don't keep the round going
+	}
 	return Count;
 }
 
@@ -113,6 +126,7 @@ void ABRGameMode::StartRound(int32 N)
 {
 	Round = N;
 	Phase = EBRPhase::Playing;
+	bNightSight = false;
 	ShopMessage.Empty();
 
 	if (N <= 1) ClearActors(); // later rounds continue in the same ocean
@@ -161,6 +175,7 @@ void ABRGameMode::Tick(float DeltaSeconds)
 
 	if (Phase != EBRPhase::Playing || Round <= 0) return;
 
+	CycleTime += DeltaSeconds;
 	StreamWorld(false); // keep building ocean ahead of the player
 	if (TrashLeft <= 0) RemoveUnseenTrash();
 
@@ -420,8 +435,19 @@ void ABRGameMode::BuildOffers()
 		Pool.RemoveAtSwap(Pick);
 	}
 
+	// 1 random chakra
+	{
+		FBRShopOffer O;
+		O.bIsCard = false;
+		O.bIsChakra = true;
+		O.Chakra = static_cast<EBRChakra>(FMath::RandRange(0, 2));
+		O.Def = FBRCardLibrary::ChakraDef(O.Chakra);
+		O.Cost = O.Def.Cost;
+		Offers.Add(O);
+	}
+
 	// 2 random stat upgrades
-	TArray<int32> UPool = { 0, 1, 2, 3 };
+	TArray<int32> UPool = { 0, 1, 2, 3, 4, 5, 6 };
 	for (int32 k = 0; k < 2; ++k)
 	{
 		const int32 Pick = FMath::RandRange(0, UPool.Num() - 1);
@@ -448,6 +474,10 @@ void ABRGameMode::BuyOffer(int32 Index)
 	if (O.bIsCard)
 	{
 		if (!Boat->AddCard(O.Card)) { ShopMessage = TEXT("Hand is full! Sell a card first."); return; }
+	}
+	else if (O.bIsChakra)
+	{
+		if (!Boat->AddChakra(O.Chakra)) { ShopMessage = TEXT("Chakra slots are full! Use one first."); return; }
 	}
 	else
 	{

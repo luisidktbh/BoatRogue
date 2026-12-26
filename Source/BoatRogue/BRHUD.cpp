@@ -8,6 +8,8 @@
 #include "EngineUtils.h"
 #include "BRCardLibrary.h"
 #include "Engine/Canvas.h"
+#include "CanvasItem.h"
+#include "RenderUtils.h"
 #include "Engine/Engine.h"
 #include "CanvasTypes.h"
 #include "Math/TranslationMatrix.h"
@@ -94,12 +96,67 @@ void ABRHUD::DrawHUD()
 		LastPhase = GM->Phase;
 	}
 
+	const float Night = (GM->Phase == EBRPhase::Playing && !GM->bNightSight) ? GM->GetNight() : 0.f;
+	if (Night > 0.f) DrawNight(Boat, Night, W, H); // first, so the HUD stays readable on top
+
 	DrawPlayingHud(GM, Boat, S, W, H);
 	if (GM->Phase == EBRPhase::Shop) DrawShop(GM, Boat, S, W, H);
 	else if (GM->Phase == EBRPhase::GameOver) DrawGameOver(GM, S, W, H);
 
-	if (GM->Phase == EBRPhase::Playing) DrawEnemyArrow(GM, Boat, S, W, H);
+	if (GM->Phase == EBRPhase::Playing && Night < 0.5f) DrawEnemyArrow(GM, Boat, S, W, H);
 	if (GM->Phase != EBRPhase::GameOver) DrawHeldCard(Boat, S);
+}
+
+// ---------------------------------------------------------------- night
+
+// Paints black over everything except a soft-edged circle on the water around the boat
+void ABRHUD::DrawNight(ABRBoat* Boat, float Night, float W, float H)
+{
+	const int32 Segments = 72;
+	const int32 Rings = 5;
+	const float Size[Rings]  = { 0.00f, 0.60f, 0.82f, 1.00f, 1.00f };  // part of the sight radius
+	const float Alpha[Rings] = { 0.15f, 0.20f, 0.70f, 1.00f, 1.00f };  // how dark
+
+	const FVector Me = Boat->GetActorLocation();
+	const FVector ScreenMe = Canvas->Project(Me);
+	const FVector2D Middle(ScreenMe.X, ScreenMe.Y);
+
+	auto Point = [&](int32 Ring, int32 Seg)
+	{
+		const float Angle = 2.f * PI * float(Seg) / float(Segments);
+		const float Radius = Boat->NightSightRadius * Size[Ring];
+		const FVector P = Canvas->Project(Me + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.f) * Radius);
+		FVector2D Result(P.X, P.Y);
+		if (Ring == Rings - 1) Result += (Result - Middle).GetSafeNormal() * (2.0 * (W + H)); // out past the screen edge
+		return Result;
+	};
+
+	TArray<FCanvasUVTri> Triangles;
+	auto Add = [&](const FVector2D& A, float AlphaA, const FVector2D& B, float AlphaB, const FVector2D& C, float AlphaC)
+	{
+		FCanvasUVTri Tri;
+		Tri.V0_Pos = A; Tri.V1_Pos = B; Tri.V2_Pos = C;
+		Tri.V0_UV = Tri.V1_UV = Tri.V2_UV = FVector2D::ZeroVector;
+		Tri.V0_Color = FLinearColor(0.f, 0.f, 0.02f, AlphaA * Night);
+		Tri.V1_Color = FLinearColor(0.f, 0.f, 0.02f, AlphaB * Night);
+		Tri.V2_Color = FLinearColor(0.f, 0.f, 0.02f, AlphaC * Night);
+		Triangles.Add(Tri);
+	};
+
+	for (int32 Ring = 0; Ring + 1 < Rings; ++Ring)
+	{
+		for (int32 Seg = 0; Seg < Segments; ++Seg)
+		{
+			const FVector2D A = Point(Ring, Seg), B = Point(Ring, Seg + 1);
+			const FVector2D C = Point(Ring + 1, Seg), D = Point(Ring + 1, Seg + 1);
+			Add(A, Alpha[Ring], C, Alpha[Ring + 1], D, Alpha[Ring + 1]);
+			Add(A, Alpha[Ring], D, Alpha[Ring + 1], B, Alpha[Ring]);
+		}
+	}
+
+	FCanvasTriangleItem Item(Triangles, GWhiteTexture);
+	Item.BlendMode = SE_BLEND_Translucent;
+	Canvas->DrawItem(Item);
 }
 
 // ---------------------------------------------------------------- off-screen enemy arrow
@@ -148,6 +205,7 @@ void ABRHUD::DrawEnemyArrow(ABRGameMode* GM, ABRBoat* Boat, float S, float W, fl
 	double Best = TNumericLimits<double>::Max();
 	for (TActorIterator<ABREnemy> It(GetWorld()); It; ++It)
 	{
+		if (It->IsAlly()) continue;
 		const double D = FVector::DistSquared2D(Me, It->GetActorLocation());
 		if (D < Best) { Best = D; Closest = *It; }
 	}
@@ -205,9 +263,21 @@ void ABRHUD::DrawPlayingHud(ABRGameMode* GM, ABRBoat* Boat, float S, float W, fl
 	    BX, BY + 148.f * S, GM->TrashLeft > 0 ? FLinearColor::White : FLinearColor(0.6f, 0.6f, 0.6f), 1.1f * S);
 	Txt(FString::Printf(TEXT("Seed %d"), GM->RunSeed), BX, BY + 176.f * S, FLinearColor(0.6f, 0.6f, 0.6f), 0.9f * S);
 
+	// Time of day, chakras and what's active
+	float LineY = BY + 204.f * S;
+	auto Status = [&](const FString& Text, const FLinearColor& Color) { Txt(Text, BX, LineY, Color, 1.1f * S); LineY += 28.f * S; };
+	Status(GM->GetNight() > 0.5f ? TEXT("NIGHT") : TEXT("DAY"), FLinearColor(0.6f, 0.8f, 1.f));
+	for (int32 i = 0; i < Boat->Chakras.Num(); ++i)
+	{
+		Status(FString::Printf(TEXT("[%d] %s"), i + 1, *FBRCardLibrary::ChakraDef(Boat->Chakras[i]).Name), FLinearColor(0.85f, 0.6f, 1.f));
+	}
+	if (Boat->ShieldTimer > 0.f) Status(FString::Printf(TEXT("IMMUNE %.0fs"), Boat->ShieldTimer), FLinearColor(1.f, 0.9f, 0.3f));
+	if (Boat->bCharmArmed)       Status(TEXT("Next attacker joins you"), FLinearColor(0.4f, 1.f, 0.5f));
+	if (GM->bNightSight)         Status(TEXT("Third Eye open"), FLinearColor(0.85f, 0.6f, 1.f));
+
 	if (GM->Phase == EBRPhase::Playing)
 	{
-		Txt(TEXT("WASD sail   |   Mouse aim   |   Hold LEFT CLICK to shoot   |   Shoot the trash for coins!"),
+		Txt(TEXT("WASD sail   |   Mouse aim   |   Hold LEFT CLICK to shoot   |   1 / 2 use chakras   |   Shoot the trash for coins!"),
 		    20.f * S, H - 40.f * S, FLinearColor(0.85f, 0.85f, 0.85f), 1.0f * S);
 	}
 
@@ -305,12 +375,18 @@ void ABRHUD::DrawShop(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H)
 	PY += 28.f * S;
 	auto Line = [&](const FString& Text) { Txt(Text, CX0, PY, PCol, 1.0f * S); PY += 26.f * S; };
 	Line(FString(M.bBoomerang ? TEXT("Way OUT:  ") : (M.bFlame ? TEXT("Flame:  ") : TEXT("Shot:  "))) + Describe(M.Out));
-	if (M.bTornado) Line(TEXT("   next tornado hits:  ") + Describe(M.OutRepeat));
+	if (M.bTornado || M.bCannon) Line(TEXT("   extra hits:  ") + Describe(M.OutRepeat));
+	if (M.bMultishot) Line(TEXT("Side shots (x2):  ") + Describe(FBRCardLibrary::BuildSideShot(PreviewHand, Boat->Stats).Out));
 	if (M.bBoomerang)
 	{
 		Line(TEXT("Way BACK: ") + Describe(M.Back));
-		if (M.bTornado) Line(TEXT("   next tornado hits:  ") + Describe(M.BackRepeat));
+		if (M.bTornado || M.bCannon) Line(TEXT("   extra hits:  ") + Describe(M.BackRepeat));
 	}
+
+	FString Held = TEXT("Chakras held:");
+	for (const EBRChakra C : Boat->Chakras) Held += TEXT("  ") + FBRCardLibrary::ChakraDef(C).Name;
+	if (Boat->Chakras.Num() == 0) Held += TEXT("  none");
+	TxtCentered(Held, W * 0.5f, H - 80.f * S, FLinearColor(0.85f, 0.6f, 1.f), 1.1f * S);
 
 	if (!GM->ShopMessage.IsEmpty())
 	{

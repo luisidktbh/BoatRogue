@@ -62,8 +62,22 @@ public:
 	void ApplyUpgrade(EBRStatUpgrade Upgrade);
 	void ResetForRound();
 
+	// ---- Chakras (single use) ----
+	TArray<EBRChakra> Chakras;
+	static constexpr int32 MaxChakras = 2;
+	bool AddChakra(EBRChakra Chakra);
+	void UseChakra(int32 Index);
+	float ShieldTimer = 0.f;    // Base Chakra
+	bool bCharmArmed = false;   // Sacral Chakra
+
+	// How far you can see around the boat at night
+	UPROPERTY(EditAnywhere, Category = "Night") float NightSightRadius = 850.f;
+	UPROPERTY(EditAnywhere, Category = "Night") float NightLightBrightness = 6.f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Night") TObjectPtr<class UPointLightComponent> NightLight;
+
 private:
 	void Fire(const FBRShotMods& Mods);
+	void SpawnShot(const FBRShotMods& Mods, float AngleDegrees);
 
 	FVector AimDir = FVector::ForwardVector;
 	FVector SailVelocity = FVector::ZeroVector;

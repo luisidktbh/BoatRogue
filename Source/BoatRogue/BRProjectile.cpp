@@ -44,7 +44,12 @@ void ABRProjectile::InitPlayerShot(const FBRShotMods& InMods, AActor* InOwner, c
 		SetLifeSpan(0.05f);
 		return;
 	}
-	if (Mods.bTornado)
+	if (Mods.bCannon)
+	{
+		Mesh->SetRelativeScale3D(FVector(0.75f));
+		BR::Tint(Mesh, FLinearColor(0.05f, 0.05f, 0.06f));
+	}
+	else if (Mods.bTornado)
 	{
 		Collision->SetSphereRadius(110.f); // placeholder tornado: an upside-down cone
 		Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone")));
@@ -61,6 +66,13 @@ void ABRProjectile::InitPlayerShot(const FBRShotMods& InMods, AActor* InOwner, c
 	{
 		BR::Tint(Mesh, FLinearColor(1.f, 0.95f, 0.4f));
 	}
+}
+
+void ABRProjectile::InitAllyShot(float InDamage, float InSpeed, float InRange, const FVector& InDir)
+{
+	InitEnemyShot(InDamage, InSpeed, InRange, InDir);
+	bFromAlly = true;
+	BR::Tint(Mesh, FLinearColor(0.1f, 1.f, 0.3f));
 }
 
 void ABRProjectile::InitEnemyShot(float InDamage, float InSpeed, float InRange, const FVector& InDir)
@@ -86,16 +98,43 @@ void ABRProjectile::Tick(float DeltaSeconds)
 		if (!Boat) { Destroy(); return; }
 		FVector To = Boat->GetActorLocation() - GetActorLocation();
 		To.Z = 0.f;
-		if (To.Size() < 130.f) { Destroy(); return; } // caught by the boat
+		if (To.Size() < 130.f) // caught by the boat
+		{
+			if (Mods.bCannon) CannonBlast();
+			Destroy();
+			return;
+		}
 		Dir = To.GetSafeNormal();
 	}
 
-	const FVector Delta = Dir * Mods.Speed * DeltaSeconds;
-	AddActorWorldOffset(Delta);
-	Travelled += Delta.Size();
+	if (!bStuck)
+	{
+		const FVector Delta = Dir * Mods.Speed * DeltaSeconds;
+		AddActorWorldOffset(Delta);
+		Travelled += Delta.Size();
+	}
 
 	if (Mods.bBoomerang || Mods.bTornado) Mesh->AddWorldRotation(FRotator(0.f, 900.f * DeltaSeconds, 0.f));
 	if (Mods.bTornado) TornadoHits();
+
+	if (bFromPlayer && Mods.bCannon)
+	{
+		if (!bReturning && Travelled >= Mods.Range) bStuck = true;
+		Fuse -= DeltaSeconds;
+		if (Fuse <= 0.f)
+		{
+			CannonBlast();
+			if (Mods.bBoomerang && !bReturning)
+			{
+				// Boomerang + Cannon: flies home and explodes a second time
+				bStuck = false;
+				Fuse = 1.f;
+				StartReturn();
+			}
+			else Destroy();
+		}
+		return;
+	}
 
 	if (!bReturning && Travelled >= Mods.Range)
 	{
@@ -109,7 +148,7 @@ void ABRProjectile::StartReturn()
 	bReturning = true;
 	HitActors.Empty(); // enemies can be hit again on the way back
 	NextTornadoHit.Empty();
-	if (Mods.bTornado) return; // it checks what it touches every frame anyway
+	if (Mods.bTornado || Mods.bCannon) return; // they handle their own hits
 
 	// Anything we're touching right now won't send a new overlap event, so hit it here
 	TArray<AActor*> Touching;
@@ -118,7 +157,8 @@ void ABRProjectile::StartReturn()
 	{
 		if (!IsValid(A) || HitActors.Contains(A)) continue;
 		const ABRObstacle* O = Cast<ABRObstacle>(A);
-		if (A->IsA<ABREnemy>() || (O && !O->IsSolid())) HitTarget(A);
+		const ABREnemy* E = Cast<ABREnemy>(A);
+		if ((E && !E->IsAlly()) || (O && !O->IsSolid())) HitTarget(A);
 	}
 }
 
@@ -128,10 +168,20 @@ void ABRProjectile::OnOverlap(UPrimitiveComponent*, AActor* Other, UPrimitiveCom
 	if (!Mods.bTornado && HitActors.Contains(Other)) return;
 
 	ABRObstacle* Obstacle = Cast<ABRObstacle>(Other);
+	const ABREnemy* Enemy = Cast<ABREnemy>(Other);
 
 	if (bFromPlayer)
 	{
-		if (Other->IsA<ABREnemy>())
+		if (Enemy && Enemy->IsAlly()) return; // your own charmed enemy
+
+		if (Mods.bCannon)
+		{
+			// A cannon ball stops on whatever it touches and waits for its fuse
+			if (!bReturning && (Enemy || Obstacle)) bStuck = true;
+			return;
+		}
+
+		if (Enemy)
 		{
 			if (!Mods.bTornado) HitTarget(Other); // tornadoes hit from Tick
 		}
@@ -151,7 +201,12 @@ void ABRProjectile::OnOverlap(UPrimitiveComponent*, AActor* Other, UPrimitiveCom
 	}
 	else
 	{
-		if (Other->IsA<ABRBoat>())
+		if (!bFromAlly && Other->IsA<ABRBoat>())
+		{
+			DealDamage(Other, Mods.Out.Damage, false);
+			Destroy();
+		}
+		else if (Enemy && Enemy->IsAlly() != bFromAlly)
 		{
 			DealDamage(Other, Mods.Out.Damage, false);
 			Destroy();
@@ -165,7 +220,7 @@ void ABRProjectile::OnOverlap(UPrimitiveComponent*, AActor* Other, UPrimitiveCom
 
 void ABRProjectile::HitTarget(AActor* Target)
 {
-	const bool bFirst = !HitActors.Contains(Target);
+	const bool bFirst = Mods.bCannon ? bBlastFirst : !HitActors.Contains(Target);
 	HitActors.Add(Target);
 	const FBRPhaseEffects P = bReturning ? (bFirst ? Mods.Back : Mods.BackRepeat) : (bFirst ? Mods.Out : Mods.OutRepeat);
 
@@ -187,7 +242,45 @@ void ABRProjectile::HitTarget(AActor* Target)
 	}
 
 	// boomerangs and tornadoes pierce
-	if (!Mods.bBoomerang && !Mods.bTornado && !Mods.bFlame) Destroy();
+	if (!Mods.bBoomerang && !Mods.bTornado && !Mods.bFlame && !Mods.bCannon) Destroy();
+}
+
+TArray<AActor*> ABRProjectile::FindHittable(const FVector& At, float Radius) const
+{
+	TArray<FOverlapResult> Overlaps;
+	FCollisionObjectQueryParams ObjParams(FCollisionObjectQueryParams::AllObjects);
+	GetWorld()->OverlapMultiByObjectType(Overlaps, At, FQuat::Identity, ObjParams, FCollisionShape::MakeSphere(Radius));
+
+	TArray<AActor*> Targets;
+	for (const FOverlapResult& R : Overlaps)
+	{
+		AActor* A = R.GetActor();
+		const ABREnemy* E = Cast<ABREnemy>(A);
+		const ABRObstacle* O = Cast<ABRObstacle>(A);
+		if ((E && !E->IsAlly()) || (O && !O->IsSolid() && !O->IsDone())) Targets.AddUnique(A);
+	}
+	return Targets;
+}
+
+void ABRProjectile::CannonBlast()
+{
+	const FVector At = GetActorLocation();
+	const float Radius = 240.f;
+#if ENABLE_DRAW_DEBUG
+	DrawDebugSphere(GetWorld(), At, Radius, 16, FColor::White, false, 0.35f, 0, 6.f); // placeholder VFX
+#endif
+	TArray<AActor*> Targets = FindHittable(At, Radius);
+	Targets.Sort([&At](const AActor& A, const AActor& B)
+	{
+		return FVector::DistSquared2D(At, A.GetActorLocation()) < FVector::DistSquared2D(At, B.GetActorLocation());
+	});
+	bBlastFirst = true;
+	for (AActor* A : Targets)
+	{
+		if (!IsValid(A)) continue;
+		HitTarget(A);
+		bBlastFirst = false;
+	}
 }
 
 void ABRProjectile::TornadoHits()
@@ -199,7 +292,8 @@ void ABRProjectile::TornadoHits()
 	{
 		if (!IsValid(A)) continue;
 		const ABRObstacle* O = Cast<ABRObstacle>(A);
-		if (!A->IsA<ABREnemy>() && !(O && !O->IsSolid() && !O->IsDone())) continue;
+		const ABREnemy* E = Cast<ABREnemy>(A);
+		if (!(E && !E->IsAlly()) && !(O && !O->IsSolid() && !O->IsDone())) continue;
 		float& Next = NextTornadoHit.FindOrAdd(A);
 		if (Now < Next) continue;
 		Next = Now + 0.25f;
@@ -224,7 +318,10 @@ void ABRProjectile::FlameBurst()
 		if (Dist > Radius && FVector::DotProduct(To / Dist, Dir) < MinDot) return;
 		Targets.Add(A);
 	};
-	for (TActorIterator<ABREnemy> It(GetWorld()); It; ++It) Consider(*It, 95.f);
+	for (TActorIterator<ABREnemy> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsAlly()) Consider(*It, 95.f);
+	}
 	for (TActorIterator<ABRObstacle> It(GetWorld()); It; ++It)
 	{
 		if (!It->IsSolid() && !It->IsDone()) Consider(*It, It->GetSize());
@@ -252,21 +349,8 @@ AActor* ABRProjectile::Explode(const FVector& At, float Dmg, float Radius, AActo
 #if ENABLE_DRAW_DEBUG
 	DrawDebugSphere(GetWorld(), At, Radius, 16, FColor::Orange, false, 0.35f, 0, 5.f); // placeholder VFX
 #endif
-	TArray<FOverlapResult> Overlaps;
-	FCollisionObjectQueryParams ObjParams(FCollisionObjectQueryParams::AllObjects);
-	GetWorld()->OverlapMultiByObjectType(Overlaps, At, FQuat::Identity, ObjParams, FCollisionShape::MakeSphere(Radius));
-
-	TSet<AActor*> Targets;
-	for (const FOverlapResult& R : Overlaps)
-	{
-		AActor* A = R.GetActor();
-		if (!A || A == Direct || Targets.Contains(A)) continue;
-		if (A->IsA<ABREnemy>()) { Targets.Add(A); continue; }
-		if (const ABRObstacle* O = Cast<ABRObstacle>(A))
-		{
-			if (!O->IsSolid()) Targets.Add(A);
-		}
-	}
+	TArray<AActor*> Targets = FindHittable(At, Radius);
+	Targets.Remove(Direct);
 
 	AActor* Closest = Direct;
 	OutAt = At;
@@ -302,7 +386,10 @@ void ABRProjectile::Chain(const FVector& From, AActor* First, float Dmg, int32 J
 			const float D = FVector::Dist2D(Cur, A->GetActorLocation());
 			if (D < BestDist) { BestDist = D; Best = A; }
 		};
-		for (TActorIterator<ABREnemy> It(GetWorld()); It; ++It) Consider(*It);
+		for (TActorIterator<ABREnemy> It(GetWorld()); It; ++It)
+		{
+			if (!It->IsAlly()) Consider(*It);
+		}
 		for (TActorIterator<ABRObstacle> It(GetWorld()); It; ++It)
 		{
 			if (It->GetObstacleType() == EBRObstacleType::Trash && !It->IsDone()) Consider(*It); // lightning farms trash for coins

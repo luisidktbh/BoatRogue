@@ -6,6 +6,8 @@
 #include "BRWaves.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
+#include "EngineUtils.h"
 #include "GameFramework/FloatingPawnMovement.h"
 #include "Kismet/GameplayStatics.h"
 #include "DrawDebugHelpers.h"
@@ -57,6 +59,7 @@ void ABREnemy::Init(EBREnemyType InType, int32 Round)
 	if (Type == EBREnemyType::Shark)
 	{
 		Health = 30.f * (1.f + 0.25f * R);
+		MaxHealth = Health;
 		Damage = 12.f + 2.f * R;
 		Movement->MaxSpeed = FMath::Min(380.f + 25.f * R, 640.f);
 		Collision->SetSphereRadius(95.f);
@@ -82,6 +85,7 @@ void ABREnemy::Init(EBREnemyType InType, int32 Round)
 	else
 	{
 		Health = 50.f * (1.f + 0.25f * R);
+		MaxHealth = Health;
 		Damage = 10.f + 2.f * R;
 		Movement->MaxSpeed = FMath::Min(300.f + 12.f * R, 450.f);
 		Collision->SetSphereRadius(115.f);
@@ -106,6 +110,24 @@ void ABREnemy::Init(EBREnemyType InType, int32 Round)
 	}
 }
 
+void ABREnemy::BecomeAlly()
+{
+	bAlly = true;
+	MaxHealth *= 2.f;
+	Health = MaxHealth;
+	BR::Tint(BodyMesh, FLinearColor(0.10f, 0.85f, 0.35f));
+
+	UPointLightComponent* Glow = NewObject<UPointLightComponent>(this); // so custom models are marked too
+	Glow->SetupAttachment(Visual);
+	Glow->SetRelativeLocation(FVector(0.f, 0.f, 140.f));
+	Glow->bUseInverseSquaredFalloff = false;
+	Glow->Intensity = 6.f;
+	Glow->AttenuationRadius = 300.f;
+	Glow->LightColor = FColor(40, 255, 90);
+	Glow->CastShadows = false;
+	Glow->RegisterComponent();
+}
+
 void ABREnemy::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -122,7 +144,20 @@ void ABREnemy::Tick(float DeltaSeconds)
 	ContactTimer -= DeltaSeconds;
 	FireTimer -= DeltaSeconds;
 
-	FVector To = Boat->GetActorLocation() - GetActorLocation();
+	// Who are we after? Normally the boat. A charmed ally hunts other enemies,
+	// and other enemies turn on an ally that gets closer to them than the boat.
+	const float BoatDist = float(FVector::Dist2D(GetActorLocation(), Boat->GetActorLocation()));
+	AActor* Prey = bAlly ? nullptr : static_cast<AActor*>(Boat);
+	float Nearest = bAlly ? TNumericLimits<float>::Max() : FMath::Min(BoatDist, 700.f);
+	for (TActorIterator<ABREnemy> It(GetWorld()); It; ++It)
+	{
+		if (*It == this || It->IsAlly() == bAlly) continue;
+		const float D = float(FVector::Dist2D(GetActorLocation(), It->GetActorLocation()));
+		if (D < Nearest) { Nearest = D; Prey = *It; }
+	}
+	const bool bHasPrey = (Prey != nullptr);
+
+	FVector To = (bHasPrey ? Prey->GetActorLocation() : Boat->GetActorLocation()) - GetActorLocation();
 	To.Z = 0.f;
 	const float Dist = To.Size();
 	const FVector Dir = To.GetSafeNormal();
@@ -130,9 +165,9 @@ void ABREnemy::Tick(float DeltaSeconds)
 
 	if (Type == EBREnemyType::Shark)
 	{
-		if (Dist < 210.f && ContactTimer <= 0.f)
+		if (bHasPrey && Dist < 210.f && ContactTimer <= 0.f)
 		{
-			Boat->TakeDamage(Damage, FDamageEvent(), nullptr, this);
+			Prey->TakeDamage(bAlly ? Damage * 2.f : Damage, FDamageEvent(), nullptr, this);
 			ContactTimer = 0.9f;
 		}
 	}
@@ -142,18 +177,20 @@ void ABREnemy::Tick(float DeltaSeconds)
 		else if (Dist < 800.f)  Move = -Dir;                                                       // back off
 		else                    Move = FVector::CrossProduct(FVector::UpVector, Dir) * StrafeSign; // circle
 
-		if (FireTimer <= 0.f && Dist < 1900.f)
+		if (bHasPrey && FireTimer <= 0.f && Dist < 1900.f)
 		{
 			Shoot(Dir);
 			FireTimer = FMath::Max(0.9f, 2.6f - 0.12f * float(RoundNum - 1));
 		}
 	}
 
+	if (!bHasPrey) Move = Dist > 500.f ? Dir : FVector::ZeroVector; // nothing to hunt: stay by the boat
+
 	AddMovementInput(Move, 1.f);
 	SetActorRotation(FMath::RInterpTo(GetActorRotation(), Dir.Rotation(), DeltaSeconds, 4.f));
 
 	// The ocean is endless: if the player outruns us, catch up just outside their view
-	if (Dist > 4500.f)
+	if (BoatDist > 4500.f)
 	{
 		SetActorLocation(GM->FindOpenWater(2000.f, 2400.f), false, nullptr, ETeleportType::TeleportPhysics);
 		LastCheckPos = GetActorLocation();
@@ -182,7 +219,8 @@ void ABREnemy::Shoot(const FVector& Dir)
 	const FVector Origin = GetActorLocation() + Dir * 150.f + FVector(0, 0, 60);
 	if (ABRProjectile* P = GetWorld()->SpawnActor<ABRProjectile>(ABRProjectile::StaticClass(), Origin, Dir.Rotation(), Params))
 	{
-		P->InitEnemyShot(Damage, 1100.f, 2000.f, Dir);
+		if (bAlly) P->InitAllyShot(Damage * 2.f, 1100.f, 2000.f, Dir);
+		else       P->InitEnemyShot(Damage, 1100.f, 2000.f, Dir);
 	}
 }
 
