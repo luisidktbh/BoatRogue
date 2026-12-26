@@ -69,6 +69,9 @@ struct FBRShotMods
 	bool bTornado = false;
 	bool bFlame = false;           // Dragon's Breath: a flame instead of shots
 	bool bCannon = false;          // Cannon: a ball that explodes after a second
+	bool bEndBlast = false;        // Cannon right of Tornado: it explodes when it disappears
+	FBRPhaseEffects EndBlast;      // what that explosion does
+	float FlameHalfAngle = 28.f;   // degrees; Multishot widens the flame
 	bool bMultishot = false;       // fires two extra shots (see BuildSideShot)
 	float SpreadDegrees = 0.f;     // Cocktail: shots wobble
 	float FireRateMult = 1.f;

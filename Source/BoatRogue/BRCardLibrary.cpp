@@ -152,7 +152,7 @@ FBRShotMods FBRCardLibrary::BuildSideShot(const TArray<EBRCardType>& Hand, const
 		if (Hand[i] != EBRCardType::Multishot) Right.Add(Hand[i]);
 	}
 	FBRShotMods Side = BuildShot(Right, Stats);
-	for (FBRPhaseEffects* P : { &Side.Out, &Side.Back, &Side.OutRepeat, &Side.BackRepeat })
+	for (FBRPhaseEffects* P : { &Side.Out, &Side.Back, &Side.OutRepeat, &Side.BackRepeat, &Side.EndBlast })
 	{
 		P->Damage *= 0.6f;
 		P->BaseDamage *= 0.6f;
@@ -171,10 +171,13 @@ FBRShotMods FBRCardLibrary::BuildShot(const TArray<EBRCardType>& Hand, const FBR
 	const int32 BoomerangIndex = Mods.bFlame ? INDEX_NONE : Hand.IndexOfByKey(EBRCardType::Boomerang);
 	int32 TornadoIndex = Mods.bFlame ? INDEX_NONE : Hand.IndexOfByKey(EBRCardType::Tornado);
 	int32 CannonIndex = Mods.bFlame ? INDEX_NONE : Hand.IndexOfByKey(EBRCardType::Cannon);
-	// Tornado and Cannon are different kinds of shot: the one further LEFT wins
+	// Tornado and Cannon are different kinds of shot: the one further LEFT sets the shot.
+	// A Cannon to the RIGHT of a Tornado makes the tornado explode when it disappears.
+	int32 EndBlastIndex = INDEX_NONE;
 	if (TornadoIndex != INDEX_NONE && CannonIndex != INDEX_NONE)
 	{
-		if (TornadoIndex < CannonIndex) CannonIndex = INDEX_NONE; else TornadoIndex = INDEX_NONE;
+		if (TornadoIndex < CannonIndex) { EndBlastIndex = CannonIndex; CannonIndex = INDEX_NONE; }
+		else TornadoIndex = INDEX_NONE;
 	}
 	const int32 GateIndex = TornadoIndex != INDEX_NONE ? TornadoIndex : CannonIndex;
 	Mods.bBoomerang = (BoomerangIndex != INDEX_NONE);
@@ -183,14 +186,14 @@ FBRShotMods FBRCardLibrary::BuildShot(const TArray<EBRCardType>& Hand, const FBR
 	Mods.bMultishot = !Mods.bFlame && Hand.Contains(EBRCardType::Multishot);
 
 	// Walk the hand from left to right. A card's POSITION matters.
-	auto Build = [&](bool bBack, bool bRepeat)
+	auto Build = [&](bool bBack, bool bRepeat, bool bBlast)
 	{
 		FBRPhaseEffects P;
 		P.Damage = Stats.BaseDamage;
 		P.BaseDamage = Stats.BaseDamage;
-		if (Mods.bTornado) P.Damage *= 0.8f; // per hit, and it hits many times
+		if (Mods.bTornado && !bBlast) P.Damage *= 0.8f; // per hit, and it hits many times
 		if (Mods.bFlame) P.Damage *= 1.4f;   // per tick
-		if (Mods.bCannon) P.Damage *= 1.5f;  // the blast
+		if (Mods.bCannon || bBlast) P.Damage *= 1.5f;  // the blast
 
 		float Boost = 1.f; // damage multiplier from the cards already passed (to the left)
 		for (int32 i = 0; i < Hand.Num(); ++i)
@@ -199,7 +202,7 @@ FBRShotMods FBRCardLibrary::BuildShot(const TArray<EBRCardType>& Hand, const FBR
 			if (bBack && i < BoomerangIndex) continue;
 			// "Repeat" = extra tornado hits, or everything after the first thing a cannon ball blasts.
 			// Explosions and lightning only trigger on those if they are RIGHT of the Tornado / Cannon.
-			const bool bTriggers = !bRepeat || i > GateIndex;
+			const bool bTriggers = bBlast ? i > EndBlastIndex : (!bRepeat || i > GateIndex);
 
 			switch (Hand[i])
 			{
@@ -228,10 +231,13 @@ FBRShotMods FBRCardLibrary::BuildShot(const TArray<EBRCardType>& Hand, const FBR
 		return P;
 	};
 
-	Mods.Out = Build(false, false);
-	Mods.Back = Build(true, false);
-	Mods.OutRepeat = Build(false, true);
-	Mods.BackRepeat = Build(true, true);
+	Mods.Out = Build(false, false, false);
+	Mods.Back = Build(true, false, false);
+	Mods.OutRepeat = Build(false, true, false);
+	Mods.BackRepeat = Build(true, true, false);
+	Mods.bEndBlast = (EndBlastIndex != INDEX_NONE);
+	if (Mods.bEndBlast) Mods.EndBlast = Build(Mods.bBoomerang, false, true);
+	if (Mods.bFlame && Hand.Contains(EBRCardType::Multishot)) Mods.FlameHalfAngle = 50.f;
 
 	for (const EBRCardType Card : Hand)
 	{

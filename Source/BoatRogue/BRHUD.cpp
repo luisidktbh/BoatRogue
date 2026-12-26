@@ -607,13 +607,14 @@ void ABRHUD::DrawStatsPanel(ABRGameMode* GM, ABRBoat* Boat, float S, float W, fl
 	Line(FString::Printf(TEXT("Range %.0f  |  %s %.1f/s"), M.Range, M.bFlame ? TEXT("Flame ticks") : TEXT("Fire rate"), Rate), FLinearColor(1.f, 0.9f, 0.4f));
 	PY += 8.f * S;
 
-	Section(M.bBoomerang ? TEXT("Way OUT") : (M.bFlame ? TEXT("Flame") : TEXT("Shot")), M.Out);
+	Section(M.bBoomerang ? TEXT("Way OUT") : (!M.bFlame ? TEXT("Shot") : (M.FlameHalfAngle > 28.f ? TEXT("Wide flame") : TEXT("Flame"))), M.Out);
 	if (M.bTornado || M.bCannon) Section(TEXT("Extra hits"), M.OutRepeat);
 	if (M.bBoomerang)
 	{
 		Section(TEXT("Way BACK"), M.Back);
 		if (M.bTornado || M.bCannon) Section(TEXT("Extra hits on the way back"), M.BackRepeat);
 	}
+	if (M.bEndBlast) Section(TEXT("Explosion when it disappears"), M.EndBlast);
 	if (M.bMultishot) Section(TEXT("Each side shot"), FBRCardLibrary::BuildSideShot(PreviewHand, Boat->Stats).Out);
 }
 

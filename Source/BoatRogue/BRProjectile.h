@@ -35,6 +35,8 @@ private:
 	void HitTarget(AActor* Target);
 	void TornadoHits();  // hits whatever is inside the tornado, again and again
 	void FlameBurst();   // Dragon's Breath: one tick of flame
+	void Finish();       // the shot disappears (a tornado may explode first)
+	bool bEndBlasting = false;
 	void CannonBlast();  // the cannon ball's fuse ran out
 	TArray<AActor*> FindHittable(const FVector& At, float Radius) const;
 	void StartReturn();

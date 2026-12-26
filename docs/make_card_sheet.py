@@ -21,9 +21,9 @@ CARDS = [  # name, cost, effect, position rule, colour
      "Cards to the right will deal more damage", "D9408C"),
     ("Dragons breath", 14, "Shoot a constant flame that deals damage to the enemies in front of you",
      'Flame hits on a "tick"(0.7s for now) system, everytime it hits it can activate cards like explosions, lighting, etc', "BF261A"),
-    ("Cannon", 15, "Shoot cannon balls that explode after a second, unless it hits something", "Explosion caused trigger cards to the right", "4D4D5C"),
+    ("Cannon", 15, "Shoot cannon balls that explode after a second, unless it hits something", "Explosion caused trigger cards to the right. Right of Tornado: the tornado explodes when it disappears.", "4D4D5C"),
     ("Lifeboat", 12, "If you get sunk you come back with 20% of your health", "NA", "E68019"),
-    ("Miltishot", 18, "Fire 3 projectiles", "Cards to its right that affect projectiles will also be affected by multyshot", "5966D9"),
+    ("Miltishot", 18, "Fire 3 projectiles", "Cards to its right that affect projectiles will also be affected by multyshot. With Dragon's Breath: wider flame.", "5966D9"),
 ]
 UPGRADES = [  # name, first price, effect
     ("Hull Plating", 8, "+25 max health and heals 25"),

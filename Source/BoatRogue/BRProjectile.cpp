@@ -101,7 +101,7 @@ void ABRProjectile::Tick(float DeltaSeconds)
 		if (To.Size() < 130.f) // caught by the boat
 		{
 			if (Mods.bCannon) CannonBlast();
-			Destroy();
+			Finish();
 			return;
 		}
 		Dir = To.GetSafeNormal();
@@ -146,7 +146,7 @@ void ABRProjectile::Tick(float DeltaSeconds)
 	if (!bReturning && Travelled >= Mods.Range)
 	{
 		if (Mods.bBoomerang && bFromPlayer) StartReturn();
-		else Destroy();
+		else Finish();
 	}
 }
 
@@ -203,7 +203,12 @@ void ABRProjectile::OnOverlap(UPrimitiveComponent*, AActor* Other, UPrimitiveCom
 			{
 				// Islands / wreckage stop shots (boomerangs bounce back).
 				if (Mods.bBoomerang && !bReturning) StartReturn();
-				else if (!Mods.bBoomerang) Destroy();
+				else if (!Mods.bBoomerang)
+				{
+					// An exploding tornado finishes on the next Tick instead of inside this overlap
+					if (Mods.bEndBlast) Travelled = Mods.Range;
+					else Destroy();
+				}
 			}
 			else
 			{
@@ -234,7 +239,7 @@ void ABRProjectile::HitTarget(AActor* Target)
 {
 	const bool bFirst = Mods.bCannon ? bBlastFirst : !HitActors.Contains(Target);
 	HitActors.Add(Target);
-	const FBRPhaseEffects P = bReturning ? (bFirst ? Mods.Back : Mods.BackRepeat) : (bFirst ? Mods.Out : Mods.OutRepeat);
+	const FBRPhaseEffects P = bEndBlasting ? Mods.EndBlast : bReturning ? (bFirst ? Mods.Back : Mods.BackRepeat) : (bFirst ? Mods.Out : Mods.OutRepeat);
 
 	const bool bCrit = FMath::FRand() < P.CritChance;
 	const float Crit = bCrit ? P.CritMultiplier : 1.f;
@@ -272,6 +277,16 @@ TArray<AActor*> ABRProjectile::FindHittable(const FVector& At, float Radius) con
 		if ((E && !E->IsAlly()) || (O && !O->IsSolid() && !O->IsDone())) Targets.AddUnique(A);
 	}
 	return Targets;
+}
+
+void ABRProjectile::Finish()
+{
+	if (bFromPlayer && Mods.bEndBlast)
+	{
+		bEndBlasting = true;
+		CannonBlast();
+	}
+	Destroy();
 }
 
 void ABRProjectile::CannonBlast()
@@ -318,7 +333,7 @@ void ABRProjectile::FlameBurst()
 	const AActor* Boat = GetOwner();
 	if (!Boat) return;
 	const FVector From = Boat->GetActorLocation();
-	const float MinDot = FMath::Cos(FMath::DegreesToRadians(28.f)); // how wide the flame is
+	const float MinDot = FMath::Cos(FMath::DegreesToRadians(Mods.FlameHalfAngle)); // how wide the flame is
 
 	TArray<AActor*> Targets;
 	auto Consider = [&](AActor* A, float Radius)

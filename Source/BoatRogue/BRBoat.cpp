@@ -180,7 +180,8 @@ void ABRBoat::Tick(float DeltaSeconds)
 		// A flat, flickering fan from the barrel out to the flame's reach
 		const float Length = Mods.Range * FMath::FRandRange(0.92f, 1.05f);
 		FlameMesh->SetRelativeLocation(FVector(120.f + Length * 0.5f, 0.f, 0.f));
-		FlameMesh->SetRelativeScale3D(FVector(0.2f, Length * 0.95f / 100.f, Length / 100.f));
+		const float Widen = FMath::Tan(FMath::DegreesToRadians(Mods.FlameHalfAngle)) / FMath::Tan(FMath::DegreesToRadians(28.f));
+		FlameMesh->SetRelativeScale3D(FVector(0.2f, Length * 0.95f * Widen / 100.f, Length / 100.f));
 	}
 
 	if (bShooting && FireCooldown <= 0.f)
