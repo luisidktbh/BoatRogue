@@ -39,6 +39,9 @@ private:
 	void DrawEnemyArrow(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H);
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> DefaultArrow; // built-in red arrow image
 	void DrawShop(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H);
+	void DrawStatsPanel(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H);
+	bool bStatsOut = false;
+	float StatsSlide = 0.f; // 0 = only the tab shows, 1 = fully out
 	void DrawGameOver(ABRGameMode* GM, float S, float W, float H);
 
 	void Txt(const FString& Text, float X, float Y, const FLinearColor& Color, float Scale);

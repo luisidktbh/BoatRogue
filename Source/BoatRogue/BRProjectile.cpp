@@ -109,7 +109,14 @@ void ABRProjectile::Tick(float DeltaSeconds)
 
 	if (!bStuck)
 	{
-		const FVector Delta = Dir * Mods.Speed * DeltaSeconds;
+		float Speed = Mods.Speed;
+		if (bReturning && Mods.bTornado)
+		{
+			// A returning tornado has to be able to catch the boat
+			const ABRBoat* Home = Cast<ABRBoat>(GetOwner());
+			if (Home) Speed = FMath::Max(Speed * 2.5f, Home->Stats.MoveSpeed * 1.6f);
+		}
+		const FVector Delta = Dir * Speed * DeltaSeconds;
 		AddActorWorldOffset(Delta);
 		Travelled += Delta.Size();
 	}

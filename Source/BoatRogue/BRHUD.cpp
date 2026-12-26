@@ -95,6 +95,8 @@ void ABRHUD::DrawHUD()
 		CardPos.Reset();
 		bHandUp = false;
 		HandRaise = 0.f;
+		bStatsOut = false;
+		StatsSlide = 0.f;
 		LastPhase = GM->Phase;
 	}
 
@@ -106,54 +108,73 @@ void ABRHUD::DrawHUD()
 	else if (GM->Phase == EBRPhase::GameOver) DrawGameOver(GM, S, W, H);
 
 	if (GM->Phase == EBRPhase::Playing && Night < 0.5f) DrawEnemyArrow(GM, Boat, S, W, H);
-	if (GM->Phase != EBRPhase::GameOver) DrawHeldCard(Boat, S);
+	if (GM->Phase != EBRPhase::GameOver)
+	{
+		DrawStatsPanel(GM, Boat, S, W, H);
+		DrawHeldCard(Boat, S);
+	}
 }
 
 // ---------------------------------------------------------------- night
 
 // Paints black over the screen except a soft-edged circle around the boat.
-// It is a screen effect only: nothing in the world changes.
+// It is a screen effect only. The HUD is drawn after post processing, so it is built out of
+// square blocks on the same grid as the pixelate material to look pixelated like the world.
 void ABRHUD::DrawNight(ABRBoat* Boat, float Night, float W, float H)
 {
-	const int32 Segments = 72;
-	const int32 Rings = 5;
-	const float Size[Rings]  = { 0.00f, 0.60f, 0.82f, 1.00f, 1.00f };  // part of the circle radius
-	const float Alpha[Rings] = { 0.00f, 0.05f, 0.65f, 1.00f, 1.00f };  // how dark
+	const int32 Rings = 4;
+	const float Size[Rings]  = { 0.00f, 0.60f, 0.82f, 1.00f };  // part of the circle radius
+	const float Alpha[Rings] = { 0.00f, 0.05f, 0.65f, 1.00f };  // how dark
+	const int32 Shades = 16; // steps between clear and black
 
 	const FVector ScreenMe = Canvas->Project(Boat->GetActorLocation());
 	const FVector2D Middle(ScreenMe.X, ScreenMe.Y);
+	const float Radius = FMath::Max(1.f, Boat->NightCircleSize * H);
+	const float Pixel = FMath::Max(2.f, Boat->NightPixelSize);
 
-	auto Point = [&](int32 Ring, int32 Seg)
+	auto ShadeAt = [&](float X, float Y)
 	{
-		const float Angle = 2.f * PI * float(Seg) / float(Segments);
-		float Radius = Boat->NightCircleSize * H * Size[Ring];
-		if (Ring == Rings - 1) Radius = 2.f * (W + H); // out past the screen edge
-		return Middle + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Radius;
+		const float D = FVector2D::Distance(FVector2D(X, Y), Middle) / Radius;
+		float A = 1.f;
+		for (int32 i = 1; i < Rings; ++i)
+		{
+			if (D <= Size[i]) { A = FMath::Lerp(Alpha[i - 1], Alpha[i], (D - Size[i - 1]) / (Size[i] - Size[i - 1])); break; }
+		}
+		return FMath::RoundToInt(A * Shades);
 	};
 
 	TArray<FCanvasUVTri> Triangles;
-	auto Add = [&](const FVector2D& A, float AlphaA, const FVector2D& B, float AlphaB, const FVector2D& C, float AlphaC)
+	auto Block = [&](float X0, float Y0, float X1, float Y1, int32 Shade)
 	{
+		if (Shade <= 0) return;
 		FCanvasUVTri Tri;
-		Tri.V0_Pos = A; Tri.V1_Pos = B; Tri.V2_Pos = C;
 		Tri.V0_UV = Tri.V1_UV = Tri.V2_UV = FVector2D::ZeroVector;
-		Tri.V0_Color = FLinearColor(0.f, 0.f, 0.02f, AlphaA * Night);
-		Tri.V1_Color = FLinearColor(0.f, 0.f, 0.02f, AlphaB * Night);
-		Tri.V2_Color = FLinearColor(0.f, 0.f, 0.02f, AlphaC * Night);
+		Tri.V0_Color = Tri.V1_Color = Tri.V2_Color = FLinearColor(0.f, 0.f, 0.02f, Night * Shade / Shades);
+		Tri.V0_Pos = FVector2D(X0, Y0); Tri.V1_Pos = FVector2D(X1, Y0); Tri.V2_Pos = FVector2D(X1, Y1);
+		Triangles.Add(Tri);
+		Tri.V1_Pos = FVector2D(X1, Y1); Tri.V2_Pos = FVector2D(X0, Y1);
 		Triangles.Add(Tri);
 	};
 
-	for (int32 Ring = 0; Ring + 1 < Rings; ++Ring)
+	// Row by row, joining neighbouring blocks of the same shade into one strip
+	for (float Y = 0.f; Y < H; Y += Pixel)
 	{
-		for (int32 Seg = 0; Seg < Segments; ++Seg)
+		float Start = 0.f;
+		int32 Current = ShadeAt(Pixel * 0.5f, Y + Pixel * 0.5f);
+		for (float X = Pixel; X < W; X += Pixel)
 		{
-			const FVector2D A = Point(Ring, Seg), B = Point(Ring, Seg + 1);
-			const FVector2D C = Point(Ring + 1, Seg), D = Point(Ring + 1, Seg + 1);
-			Add(A, Alpha[Ring], C, Alpha[Ring + 1], D, Alpha[Ring + 1]);
-			Add(A, Alpha[Ring], D, Alpha[Ring + 1], B, Alpha[Ring]);
+			const int32 Shade = ShadeAt(X + Pixel * 0.5f, Y + Pixel * 0.5f);
+			if (Shade != Current)
+			{
+				Block(Start, Y, X, Y + Pixel, Current);
+				Start = X;
+				Current = Shade;
+			}
 		}
+		Block(Start, Y, W, Y + Pixel, Current);
 	}
 
+	if (Triangles.Num() == 0) return;
 	FCanvasTriangleItem Item(Triangles, GWhiteTexture);
 	Item.BlendMode = SE_BLEND_Translucent;
 	Canvas->DrawItem(Item);
@@ -298,15 +319,15 @@ void ABRHUD::DrawPlayingHud(ABRGameMode* GM, ABRBoat* Boat, float S, float W, fl
 void ABRHUD::DrawShop(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H)
 {
 	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.80f), 0.f, 0.f, W, H);
-	S = FMath::Min(S, W / 1720.f); // shrink on narrow screens so everything still fits
+	S = FMath::Min(S, W / 1300.f); // shrink on narrow screens so everything still fits
 	const float Mid = H * 0.5f - 323.f * S; // puts the whole shop setup in the middle of the screen
 	TxtCentered(TEXT("ITEM SHOP"), W * 0.5f, Mid + 16.f * S, FLinearColor(1.f, 0.85f, 0.2f), 2.2f * S);
 	TxtCentered(FString::Printf(TEXT("Coins: %d"), GM->Coins), W * 0.5f, Mid + 64.f * S, FLinearColor(1.f, 0.8f, 0.1f), 1.5f * S);
 
-	//  [ NEXT ROUND ] [        CARDS        ]   [ firing ]
-	//  [   REROLL   ] [                     ]   [ preview]
-	//  [  CHAKRAS  ] [       UPGRADES       ]   [        ]
-	const float X0 = (W - 1690.f * S) * 0.5f;
+	//  [ NEXT ROUND ] [        CARDS        ]
+	//  [   REROLL   ] [                     ]
+	//  [  CHAKRAS  ] [       UPGRADES       ]
+	const float X0 = (W - 990.f * S) * 0.5f;
 	const float TopY = Mid + 105.f * S, TopH = 250.f * S;
 	const float BotY = Mid + 365.f * S, BotH = 265.f * S;
 	const float OW = 230.f * S, OH = 230.f * S, OGap = 16.f * S;
@@ -350,49 +371,6 @@ void ABRHUD::DrawShop(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H)
 		             bAfford ? FLinearColor(1.f, 0.85f, 0.2f) : FLinearColor(0.9f, 0.3f, 0.3f), O.bSold);
 		AddButton(X, Y, OW, OH, EBRHudAction::Buy, i);
 	}
-
-	// ---- Firing preview (right side): updates live while you drag ----
-	TArray<EBRCardType> PreviewHand;
-	for (int32 i : HandOrder(Boat, true)) PreviewHand.Add(Boat->Hand[i]);
-	const FBRShotMods M = FBRCardLibrary::BuildShot(PreviewHand, Boat->Stats);
-
-	const float PX = X0 + 1000.f * S;
-	float PY = TopY + 10.f * S;
-	Panel(PX, TopY, 690.f * S, BotY + BotH - TopY, Box, Edge, 2.f * S);
-	auto Line = [&](const FString& Text, const FLinearColor& Color) { Txt(Text, PX + 14.f * S, PY, Color, 1.0f * S); PY += 25.f * S; };
-
-	auto Section = [&](const TCHAR* Title, const FBRPhaseEffects& P)
-	{
-		TArray<FString> Parts;
-		Parts.Add(FString::Printf(TEXT("Damage %.0f"), P.Damage));
-		if (P.CritChance > 0.f)    Parts.Add(FString::Printf(TEXT("Crit %.0f%% (x%.1f)"), P.CritChance * 100.f, P.CritMultiplier));
-		if (P.ExplodeRadius > 0.f) Parts.Add(FString::Printf(TEXT("Explosion %.0f"), P.BaseDamage * 0.6f * P.ExplodeMult));
-		if (P.ChainJumps > 0)      Parts.Add(FString::Printf(TEXT("Lightning %.0f x%d"), P.BaseDamage * 0.5f * P.ChainMult, P.ChainJumps));
-		if (P.ExplodeRadius > 0.f && P.ChainJumps > 0) Parts.Add(TEXT("Both chain"));
-
-		Line(Title, FLinearColor::White);
-		FString Row;
-		for (const FString& Part : Parts)
-		{
-			if (!Row.IsEmpty() && Row.Len() + Part.Len() > 50) { Line(TEXT("   ") + Row, FLinearColor(0.7f, 1.f, 0.8f)); Row.Reset(); }
-			Row += (Row.IsEmpty() ? TEXT("") : TEXT("  |  ")) + Part;
-		}
-		Line(TEXT("   ") + Row, FLinearColor(0.7f, 1.f, 0.8f));
-	};
-
-	const float Rate = M.bFlame ? Boat->Stats.FireRate / (0.7f * 2.5f) : Boat->Stats.FireRate * M.FireRateMult;
-	Line(TEXT("FIRING PREVIEW"), FLinearColor(1.f, 0.9f, 0.4f));
-	Line(FString::Printf(TEXT("Range %.0f  |  %s %.1f/s"), M.Range, M.bFlame ? TEXT("Flame ticks") : TEXT("Fire rate"), Rate), FLinearColor(1.f, 0.9f, 0.4f));
-	PY += 8.f * S;
-
-	Section(M.bBoomerang ? TEXT("Way OUT") : (M.bFlame ? TEXT("Flame") : TEXT("Shot")), M.Out);
-	if (M.bTornado || M.bCannon) Section(TEXT("Extra hits"), M.OutRepeat);
-	if (M.bBoomerang)
-	{
-		Section(TEXT("Way BACK"), M.Back);
-		if (M.bTornado || M.bCannon) Section(TEXT("Extra hits on the way back"), M.BackRepeat);
-	}
-	if (M.bMultishot) Section(TEXT("Each side shot"), FBRCardLibrary::BuildSideShot(PreviewHand, Boat->Stats).Out);
 
 	if (!GM->ShopMessage.IsEmpty())
 	{
@@ -549,12 +527,94 @@ bool ABRHUD::IsUsingCards() const
 {
 	if (DragIndex >= 0) return true;
 	float X = 0.f, Y = 0.f;
+	if (bStatsOut) return true;
 	if (!bHandUp || !PlayerOwner || !PlayerOwner->GetMousePosition(X, Y)) return false;
 	for (const FVector2D& P : CardPos)
 	{
 		if (X >= P.X && X <= P.X + CardW && Y >= P.Y - 8.f && Y <= P.Y + CardH) return true;
 	}
 	return false;
+}
+
+// A drawer on the right edge: hover the sideways STATS tab to slide it out
+void ABRHUD::DrawStatsPanel(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H)
+{
+	const float PW = 580.f * S, PH = 700.f * S;
+	const float TabW = 40.f * S, TabH = 150.f * S;
+	const float Top = (H - PH) * 0.5f, TabY = (H - TabH) * 0.5f;
+
+	// Same rule as the card hand: it won't pop out while you hold the left button
+	const bool bOver = bStatsOut
+		? MouseX >= W - PW - TabW - 30.f * S && MouseY >= Top && MouseY <= Top + PH
+		: MouseX >= W - TabW && MouseY >= TabY && MouseY <= TabY + TabH;
+	const bool bHolding = PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::LeftMouseButton);
+	if (DragIndex >= 0)  bStatsOut = false; // closed while carrying a card
+	else if (!bHolding)  bStatsOut = bOver;
+	else                 bStatsOut = bStatsOut && bOver;
+	StatsSlide = FMath::FInterpTo(StatsSlide, bStatsOut ? 1.f : 0.f, GetWorld()->GetDeltaSeconds(), 14.f);
+
+	const float TabX = W - TabW - PW * StatsSlide;
+	const FLinearColor Fill(0.08f, 0.09f, 0.12f, 0.97f), Edge(1.f, 1.f, 1.f, 0.35f);
+	Panel(TabX, TabY, TabW, TabH, Fill, Edge, 2.f * S);
+
+	// "STATS" turned sideways
+	if (Canvas && Canvas->Canvas)
+	{
+		const FVector Centre(TabX + TabW * 0.5f, TabY + TabH * 0.5f, 0.0);
+		Canvas->Canvas->PushRelativeTransform(FTranslationMatrix(-Centre) * FRotationMatrix(FRotator(0.f, -90.f, 0.f)) * FTranslationMatrix(Centre));
+		TxtCentered(TEXT("STATS"), Centre.X, Centre.Y - 11.f * S, FLinearColor(1.f, 0.9f, 0.4f), 1.3f * S);
+		Canvas->Canvas->PopTransform();
+	}
+	if (StatsSlide < 0.01f) return;
+
+	const float PX = TabX + TabW;
+	float PY = Top + 14.f * S;
+	Panel(PX, Top, PW, PH, Fill, Edge, 2.f * S);
+	auto Line = [&](const FString& Text, const FLinearColor& Color) { Txt(Text, PX + 14.f * S, PY, Color, 1.0f * S); PY += 25.f * S; };
+
+	const FBRBoatStats& B = Boat->Stats;
+	const FLinearColor Gold(1.f, 0.9f, 0.4f), Value(0.7f, 1.f, 0.8f);
+	Line(TEXT("BOAT"), Gold);
+	Line(FString::Printf(TEXT("   Max health %.0f  |  Speed %.0f"), B.MaxHealth, B.MoveSpeed), Value);
+	Line(FString::Printf(TEXT("   Damage taken %.0f%%  |  Coins x%.2f"), B.DamageTaken * 100.f, B.CoinMultiplier), Value);
+	PY += 12.f * S;
+
+	TArray<EBRCardType> PreviewHand;
+	for (int32 i : HandOrder(Boat, GM->Phase == EBRPhase::Shop)) PreviewHand.Add(Boat->Hand[i]);
+	const FBRShotMods M = FBRCardLibrary::BuildShot(PreviewHand, Boat->Stats);
+
+	auto Section = [&](const TCHAR* Title, const FBRPhaseEffects& P)
+	{
+		TArray<FString> Parts;
+		Parts.Add(FString::Printf(TEXT("Damage %.0f"), P.Damage));
+		if (P.CritChance > 0.f)    Parts.Add(FString::Printf(TEXT("Crit %.0f%% (x%.1f)"), P.CritChance * 100.f, P.CritMultiplier));
+		if (P.ExplodeRadius > 0.f) Parts.Add(FString::Printf(TEXT("Explosion %.0f"), P.BaseDamage * 0.6f * P.ExplodeMult));
+		if (P.ChainJumps > 0)      Parts.Add(FString::Printf(TEXT("Lightning %.0f x%d"), P.BaseDamage * 0.5f * P.ChainMult, P.ChainJumps));
+		if (P.ExplodeRadius > 0.f && P.ChainJumps > 0) Parts.Add(TEXT("Both chain"));
+
+		Line(Title, FLinearColor::White);
+		FString Row;
+		for (const FString& Part : Parts)
+		{
+			if (!Row.IsEmpty() && Row.Len() + Part.Len() > 44) { Line(TEXT("   ") + Row, FLinearColor(0.7f, 1.f, 0.8f)); Row.Reset(); }
+			Row += (Row.IsEmpty() ? TEXT("") : TEXT("  |  ")) + Part;
+		}
+		Line(TEXT("   ") + Row, FLinearColor(0.7f, 1.f, 0.8f));
+	};
+
+	const float Rate = M.bFlame ? Boat->Stats.FireRate / (0.7f * 2.5f) : Boat->Stats.FireRate * M.FireRateMult;
+	Line(TEXT("FIRING PREVIEW"), FLinearColor(1.f, 0.9f, 0.4f));
+	Line(FString::Printf(TEXT("Range %.0f  |  %s %.1f/s"), M.Range, M.bFlame ? TEXT("Flame ticks") : TEXT("Fire rate"), Rate), FLinearColor(1.f, 0.9f, 0.4f));
+	PY += 8.f * S;
+
+	Section(M.bBoomerang ? TEXT("Way OUT") : (M.bFlame ? TEXT("Flame") : TEXT("Shot")), M.Out);
+	if (M.bTornado || M.bCannon) Section(TEXT("Extra hits"), M.OutRepeat);
+	if (M.bBoomerang)
+	{
+		Section(TEXT("Way BACK"), M.Back);
+		if (M.bTornado || M.bCannon) Section(TEXT("Extra hits on the way back"), M.BackRepeat);
+	}
+	if (M.bMultishot) Section(TEXT("Each side shot"), FBRCardLibrary::BuildSideShot(PreviewHand, Boat->Stats).Out);
 }
 
 // ---------------------------------------------------------------- clicks and dragging
@@ -596,6 +656,8 @@ void ABRHUD::HandleClick(float X, float Y)
 
 	const float HandTotal = ABRBoat::MaxCards * CardW + (ABRBoat::MaxCards - 1) * CardGap;
 	if (GM->Phase == EBRPhase::Shop && bHandUp && X >= HandX - 16.f && X <= HandX + HandTotal + 16.f && Y >= HandY - 40.f) return;
+
+	if (bStatsOut) return; // the drawer is covering whatever is behind it
 
 	for (const FBRHudButton& B : Buttons)
 	{
