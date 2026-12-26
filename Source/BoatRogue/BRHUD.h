@@ -51,6 +51,11 @@ private:
 
 	// Draws the hand (in the shop and during rounds). Returns the order it would have if you let go now.
 	TArray<int32> DrawHand(ABRGameMode* GM, ABRBoat* Boat, float S);
+	TArray<int32> HandOrder(ABRBoat* Boat, bool bShop) const;
+	// The hand hides at the bottom of the screen and slides up on hover
+	void UpdateHandRaise(float RaisedY, float PeekY, float Total, float S);
+	bool bHandUp = false;
+	float HandRaise = 0.f; // 0 = tucked away, 1 = fully up
 	// The held card is drawn last, tilting and swinging with the mouse
 	void DrawHeldCard(ABRBoat* Boat, float S);
 	void DrawHandCard(float X, float Y, EBRCardType Card, int32 Slot, float S, bool bShop, bool bHover, bool bHeld);

@@ -71,7 +71,7 @@ public:
 	bool bCharmArmed = false;   // Sacral Chakra
 
 	// How far you can see around the boat at night
-	UPROPERTY(EditAnywhere, Category = "Night") float NightSightRadius = 850.f;
+	UPROPERTY(EditAnywhere, Category = "Night") float NightCircleSize = 0.36f; // circle radius, as a part of the screen height
 	UPROPERTY(EditAnywhere, Category = "Night") float NightLightBrightness = 6.f;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Night") TObjectPtr<class UPointLightComponent> NightLight;
 

@@ -56,7 +56,7 @@ const TArray<FBRCardDef>& FBRCardLibrary::All()
 
 		D = FBRCardDef(); D.Type = EBRCardType::Cannon; D.Name = TEXT("Cannon"); D.Cost = 15;
 		D.Color = FLinearColor(0.30f, 0.30f, 0.36f);
-		D.Lines = { TEXT("Slow cannon balls that"), TEXT("explode after 1 second."), TEXT("Cards RIGHT of me trigger"), TEXT("on everything it blasts.") };
+		D.Lines = { TEXT("Slow cannon balls that"), TEXT("explode on hit or in 1s."), TEXT("Cards RIGHT of me trigger"), TEXT("on everything it blasts.") };
 		Cards.Add(D);
 
 		D = FBRCardDef(); D.Type = EBRCardType::Lifeboat; D.Name = TEXT("Lifeboat"); D.Cost = 12;

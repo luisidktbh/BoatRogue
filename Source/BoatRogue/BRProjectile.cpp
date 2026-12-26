@@ -176,8 +176,13 @@ void ABRProjectile::OnOverlap(UPrimitiveComponent*, AActor* Other, UPrimitiveCom
 
 		if (Mods.bCannon)
 		{
-			// A cannon ball stops on whatever it touches and waits for its fuse
-			if (!bReturning && (Enemy || Obstacle)) bStuck = true;
+			// A cannon ball explodes on whatever it hits (the next Tick does it).
+			// If it hits nothing, the fuse sets it off.
+			if (Enemy || (Obstacle && !Obstacle->IsDone()))
+			{
+				bStuck = true;
+				Fuse = 0.f;
+			}
 			return;
 		}
 
