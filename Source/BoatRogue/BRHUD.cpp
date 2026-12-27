@@ -652,31 +652,43 @@ void ABRHUD::DrawUpgradeEffect(ABRBoat* Boat, float S)
 	if (!Canvas || !Boat->GetUpgradeEffect(Upgrade, T)) return;
 	LoadUpgradeIcons();
 
-	// Pops in with a little overshoot, floats up, then fades
-	const float Pop = FMath::Min(1.f, T / 0.25f);
-	const float Grow = Pop + 0.25f * FMath::Sin(Pop * PI);
-	const float Fade = FMath::Clamp((ABRBoat::UpgradeEffectTime - T) / 0.35f, 0.f, 1.f);
 	const FVector Screen = Canvas->Project(Boat->GetActorLocation());
-	const float CenterX = Screen.X;
-	const float Bottom = Screen.Y - 70.f * S - 50.f * S * (T / ABRBoat::UpgradeEffectTime);
-	const float Height = 170.f * S * Grow;
-
-	// Both pictures use the same box, so the icon sits where it was placed in Photoshop
-	auto Picture = [&](UTexture2D* Image, float Alpha)
-	{
-		if (!Image || Image->GetSizeY() <= 0) return;
-		const float Width = Height * Image->GetSizeX() / Image->GetSizeY();
-		DrawTexture(Image, CenterX - Width * 0.5f, Bottom - Height, Width, Height, 0.f, 0.f, 1.f, 1.f,
-		            FLinearColor(1.f, 1.f, 1.f, Alpha), BLEND_Translucent);
-	};
-	Picture(UpgradeArrow, Fade);
+	const float Life = Boat->ArrowLife();
+	const int32 Count = FMath::Max(1, Boat->ArrowCount);
 	const int32 Index = static_cast<int32>(Upgrade);
-	if (UpgradeIcons.IsValidIndex(Index))
+
+	for (int32 i = 0; i < Count; ++i)
 	{
-		Picture(UpgradeIcons[Index], Fade * FMath::Clamp((T - 0.2f) / 0.15f, 0.f, 1.f)); // icon appears after the arrow
+		// Each arrow starts a moment after the one before. Age goes 0..1 over its life.
+		const float Age = (T - i * Boat->ArrowDelay()) / Life;
+		if (Age <= 0.f || Age >= 1.f) continue;
+
+		// Pops in with a little overshoot, floats up, then fades
+		const float Pop = FMath::Min(1.f, Age / 0.18f);
+		const float Grow = Pop + 0.25f * FMath::Sin(Pop * PI);
+		const float Fade = FMath::Clamp((1.f - Age) / 0.25f, 0.f, 1.f);
+		const float CenterX = Screen.X + (i - (Count - 1) * 0.5f) * 100.f * S; // side by side
+		const float Bottom = Screen.Y - 70.f * S - 50.f * S * Age;
+		const float Height = 170.f * S * Grow;
+
+		// Both pictures use the same box, so the icon sits where it was placed in Photoshop
+		auto Picture = [&](UTexture2D* Image, float Alpha)
+		{
+			if (!Image || Image->GetSizeY() <= 0) return;
+			const float Width = Height * Image->GetSizeX() / Image->GetSizeY();
+			DrawTexture(Image, CenterX - Width * 0.5f, Bottom - Height, Width, Height, 0.f, 0.f, 1.f, 1.f,
+			            FLinearColor(1.f, 1.f, 1.f, Alpha), BLEND_Translucent);
+		};
+		Picture(UpgradeArrow, Fade);
+		if (UpgradeIcons.IsValidIndex(Index))
+		{
+			Picture(UpgradeIcons[Index], Fade * FMath::Clamp((Age - 0.14f) / 0.1f, 0.f, 1.f)); // icon appears after the arrow
+		}
 	}
 
-	TxtCentered(FBRCardLibrary::UpgradeDef(Upgrade, 0).Name, CenterX, Bottom + 4.f * S, FLinearColor(1.f, 0.95f, 0.5f, Fade), 1.2f * S);
+	const float NameFade = FMath::Clamp((Boat->UpgradeEffectTime() - T) / 0.35f, 0.f, 1.f);
+	TxtCentered(FBRCardLibrary::UpgradeDef(Upgrade, 0).Name, Screen.X, Screen.Y - 66.f * S,
+	            FLinearColor(1.f, 0.95f, 0.5f, NameFade), 1.2f * S);
 }
 
 // ---------------------------------------------------------------- clicks and dragging

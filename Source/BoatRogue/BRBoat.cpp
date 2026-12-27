@@ -130,17 +130,18 @@ void ABRBoat::Tick(float DeltaSeconds)
 	if (bPlaying && UpgradeQueue.Num() > 0)
 	{
 		UpgradeClock += DeltaSeconds;
-		if (UpgradeClock >= UpgradeEffectTime)
+		if (UpgradeClock >= UpgradeEffectTime())
 		{
 			UpgradeQueue.RemoveAt(0);
 			UpgradeClock = 0.f;
 		}
 		else if (UpgradeClock > 0.f)
 		{
-			Stretch = 0.4f * FMath::Sin(UpgradeClock * 16.f) * FMath::Exp(-UpgradeClock * 3.5f);
+			Stretch = WobbleAmount * FMath::Sin(UpgradeClock * WobbleSpeed * 2.f * PI) * FMath::Exp(-UpgradeClock * 3.5f);
 		}
 	}
-	BodyRoot->SetRelativeScale3D(BodyScale * FVector(1.f - Stretch * 0.5f, 1.f - Stretch * 0.5f, 1.f + Stretch));
+	const float Thin = FMath::Max(0.2f, 1.f - Stretch * 0.5f); // gets thinner as it gets taller
+	BodyRoot->SetRelativeScale3D(BodyScale * FVector(Thin, Thin, FMath::Max(0.2f, 1.f + Stretch)));
 
 	// ---- Aim: where does the mouse ray hit the water plane? ----
 	FVector RayOrigin, RayDir;

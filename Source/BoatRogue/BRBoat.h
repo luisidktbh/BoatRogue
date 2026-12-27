@@ -64,7 +64,17 @@ public:
 
 	// ---- Upgrade effect: the boat wobbles and an arrow pops up. Upgrades bought in the shop
 	// ---- wait here and play one after another once the round starts.
-	static constexpr float UpgradeEffectTime = 1.4f;
+	UPROPERTY(EditAnywhere, Category = "Upgrade Effect", meta = (ClampMin = "1", ClampMax = "10")) int32 ArrowCount = 1;
+	UPROPERTY(EditAnywhere, Category = "Upgrade Effect", meta = (ClampMin = "0.1")) float ArrowSpeed = 1.f;      // 2 = twice as fast
+	UPROPERTY(EditAnywhere, Category = "Upgrade Effect", meta = (ClampMin = "0", ClampMax = "1.5")) float WobbleAmount = 0.4f; // how far it stretches
+	UPROPERTY(EditAnywhere, Category = "Upgrade Effect", meta = (ClampMin = "0.1")) float WobbleSpeed = 2.5f;    // wobbles per second
+
+	float ArrowLife() const { return 1.4f / FMath::Max(0.1f, ArrowSpeed); }    // seconds one arrow is on screen
+	float ArrowDelay() const { return 0.15f / FMath::Max(0.1f, ArrowSpeed); }  // gap between arrows
+	float UpgradeEffectTime() const // long enough for every arrow and for the wobble to settle
+	{
+		return FMath::Max(1.4f, ArrowLife() + ArrowDelay() * (FMath::Max(1, ArrowCount) - 1));
+	}
 	bool GetUpgradeEffect(EBRStatUpgrade& OutUpgrade, float& OutSeconds) const;
 
 	// ---- Chakras (single use) ----
