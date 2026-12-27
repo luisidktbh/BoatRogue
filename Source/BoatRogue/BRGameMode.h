@@ -67,6 +67,11 @@ public:
 	ABRBoat* GetBoat() const;
 	FVector FindOpenWater(float MinDist, float MaxDist) const; // random spot around the player that is not inside an island
 
+	// ---- Cheats (the P menu) ----
+	bool bCheatInvincible = false;
+	bool bCheatMoney = false;
+	void CheatSkipToShop();
+
 	// ---- Actions (called by actors / HUD) ----
 	int32 AwardCoins(int32 Base);
 	void OnTrashDestroyed();

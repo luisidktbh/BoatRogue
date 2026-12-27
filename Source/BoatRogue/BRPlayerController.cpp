@@ -11,6 +11,7 @@ ABRPlayerController::ABRPlayerController()
 {
 	bShowMouseCursor = true;
 	DefaultMouseCursor = EMouseCursor::Crosshairs;
+	bShouldPerformFullTickWhenPaused = true; // the cheat menu pauses the game but must still take clicks
 }
 
 void ABRPlayerController::BeginPlay()
@@ -28,6 +29,9 @@ void ABRPlayerController::PlayerTick(float DeltaTime)
 
 	ABRGameMode* GM = GetWorld()->GetAuthGameMode<ABRGameMode>();
 	if (!GM) return;
+
+	ABRHUD* Menu = Cast<ABRHUD>(GetHUD());
+	if (Menu && WasInputKeyJustPressed(EKeys::P)) Menu->ToggleCheatMenu();
 
 	if (WasInputKeyJustPressed(EKeys::LeftMouseButton))
 	{
@@ -47,6 +51,8 @@ void ABRPlayerController::PlayerTick(float DeltaTime)
 			Hud->HandleRelease(X, Y);
 		}
 	}
+
+	if (Menu && Menu->IsCheatMenuOpen()) return; // no hotkeys while the menu is up
 
 	if (ABRBoat* Boat = Cast<ABRBoat>(GetPawn()))
 	{

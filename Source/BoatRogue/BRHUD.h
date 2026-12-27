@@ -12,7 +12,11 @@ class ABRGameMode;
 class ABRBoat;
 class UTexture2D;
 
-enum class EBRHudAction : uint8 { Buy, Reroll, NextRound, Restart };
+enum class EBRHudAction : uint8
+{
+	Buy, Reroll, NextRound, Restart,
+	CheatInvincible, CheatMoney, CheatSkip, CheatCard, CheatChakra, CheatUpgrade, CheatClearCards, CheatClose
+};
 
 struct FBRHudButton
 {
@@ -31,6 +35,8 @@ public:
 	void HandleClick(float X, float Y);   // mouse button went down
 	void HandleRelease(float X, float Y); // mouse button came back up
 	bool IsDraggingCard() const { return DragIndex >= 0; }
+	void ToggleCheatMenu();
+	bool IsCheatMenuOpen() const { return bCheatMenu; }
 	bool IsUsingCards() const;            // holding a card, or the mouse is over one
 
 private:
@@ -47,6 +53,10 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> UpgradeArrow;
 	UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> UpgradeIcons; // same order as EBRStatUpgrade
 	bool bIconsLoaded = false;
+	void DrawCheatMenu(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H);
+	void DoCheat(ABRGameMode* GM, EBRHudAction Action, int32 Index);
+	bool bCheatMenu = false;
+	FString CheatMessage;
 	void DrawGameOver(ABRGameMode* GM, float S, float W, float H);
 
 	void Txt(const FString& Text, float X, float Y, const FLinearColor& Color, float Scale);

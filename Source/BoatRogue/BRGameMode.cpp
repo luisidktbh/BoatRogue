@@ -149,6 +149,17 @@ void ABRGameMode::EndRound()
 	BuildOffers();
 }
 
+void ABRGameMode::CheatSkipToShop()
+{
+	if (Phase != EBRPhase::Playing) return;
+	for (TActorIterator<ABREnemy> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsAlly()) It->Destroy();
+	}
+	EnemiesToSpawn = 0;
+	EndRound();
+}
+
 void ABRGameMode::StartNextRound()
 {
 	if (Phase == EBRPhase::Shop) StartRound(Round + 1);
@@ -469,7 +480,7 @@ void ABRGameMode::BuyOffer(int32 Index)
 	ABRBoat* Boat = GetBoat();
 	if (O.bSold || !Boat) return;
 
-	if (Coins < O.Cost) { ShopMessage = TEXT("Not enough coins!"); return; }
+	if (!bCheatMoney && Coins < O.Cost) { ShopMessage = TEXT("Not enough coins!"); return; }
 
 	if (O.bIsCard)
 	{
@@ -485,7 +496,7 @@ void ABRGameMode::BuyOffer(int32 Index)
 		++UpgradeBuys[static_cast<int32>(O.Upgrade)];
 	}
 
-	Coins -= O.Cost;
+	if (!bCheatMoney) Coins -= O.Cost;
 	O.bSold = true;
 	ShopMessage = FString::Printf(TEXT("Bought %s!"), *O.Def.Name);
 }
@@ -493,8 +504,8 @@ void ABRGameMode::BuyOffer(int32 Index)
 void ABRGameMode::RerollShop()
 {
 	if (Phase != EBRPhase::Shop) return;
-	if (Coins < RerollCost) { ShopMessage = TEXT("Not enough coins to reroll!"); return; }
-	Coins -= RerollCost;
+	if (!bCheatMoney && Coins < RerollCost) { ShopMessage = TEXT("Not enough coins to reroll!"); return; }
+	if (!bCheatMoney) Coins -= RerollCost;
 	++RerollCost;
 	BuildOffers();
 	ShopMessage = TEXT("Shop rerolled.");

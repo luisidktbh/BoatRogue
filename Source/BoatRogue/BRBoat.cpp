@@ -256,6 +256,8 @@ float ABRBoat::TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent, A
 			return 0.f;
 		}
 	}
+	const ABRGameMode* Rules = GetWorld()->GetAuthGameMode<ABRGameMode>();
+	if (Rules && Rules->bCheatInvincible) return 0.f;
 	if (InvulnTimer > 0.f || ShieldTimer > 0.f) return 0.f;
 
 	DamageAmount *= Stats.DamageTaken;

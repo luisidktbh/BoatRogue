@@ -15,6 +15,7 @@
 #include "Math/TranslationMatrix.h"
 #include "Math/RotationMatrix.h"
 #include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
 
 // ---------------------------------------------------------------- helpers
 
@@ -114,6 +115,7 @@ void ABRHUD::DrawHUD()
 		DrawStatsPanel(GM, Boat, S, W, H);
 		DrawHeldCard(Boat, S);
 	}
+	if (bCheatMenu) DrawCheatMenu(GM, Boat, S, W, H); // on top of everything
 }
 
 // ---------------------------------------------------------------- night
@@ -279,7 +281,7 @@ void ABRHUD::DrawPlayingHud(ABRGameMode* GM, ABRBoat* Boat, float S, float W, fl
 	    BX + 10.f * S, BY + 4.f * S, FLinearColor::White, 1.1f * S);
 
 	Txt(FString::Printf(TEXT("ROUND %d"), GM->Round), BX, BY + 44.f * S, FLinearColor(1.f, 0.9f, 0.3f), 1.7f * S);
-	Txt(FString::Printf(TEXT("COINS  %d"), GM->Coins), BX, BY + 84.f * S, FLinearColor(1.f, 0.8f, 0.1f), 1.5f * S);
+	Txt(GM->bCheatMoney ? FString(TEXT("COINS  INF")) : FString::Printf(TEXT("COINS  %d"), GM->Coins), BX, BY + 84.f * S, FLinearColor(1.f, 0.8f, 0.1f), 1.5f * S);
 	Txt(FString::Printf(TEXT("Enemies left: %d"), GM->EnemiesToSpawn + GM->CountAliveEnemies()), BX, BY + 120.f * S, FLinearColor::White, 1.1f * S);
 	Txt(GM->TrashLeft > 0 ? FString::Printf(TEXT("Trash left: %d"), GM->TrashLeft) : FString(TEXT("Trash left: 0 (back next round)")),
 	    BX, BY + 148.f * S, GM->TrashLeft > 0 ? FLinearColor::White : FLinearColor(0.6f, 0.6f, 0.6f), 1.1f * S);
@@ -323,7 +325,7 @@ void ABRHUD::DrawShop(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H)
 	S = FMath::Min(S, W / 1300.f); // shrink on narrow screens so everything still fits
 	const float Mid = H * 0.5f - 323.f * S; // puts the whole shop setup in the middle of the screen
 	TxtCentered(TEXT("ITEM SHOP"), W * 0.5f, Mid + 16.f * S, FLinearColor(1.f, 0.85f, 0.2f), 2.2f * S);
-	TxtCentered(FString::Printf(TEXT("Coins: %d"), GM->Coins), W * 0.5f, Mid + 64.f * S, FLinearColor(1.f, 0.8f, 0.1f), 1.5f * S);
+	TxtCentered(GM->bCheatMoney ? FString(TEXT("Coins: INF")) : FString::Printf(TEXT("Coins: %d"), GM->Coins), W * 0.5f, Mid + 64.f * S, FLinearColor(1.f, 0.8f, 0.1f), 1.5f * S);
 
 	//  [ NEXT ROUND ] [        CARDS        ]
 	//  [   REROLL   ] [                     ]
@@ -366,7 +368,7 @@ void ABRHUD::DrawShop(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H)
 		else                  { X = UpX + 52.f * S + NumUpgrades++ * (OW + OGap); Y = BotY + 28.f * S; }
 
 		const bool bHover = Hover(X, Y, OW, OH) && !O.bSold;
-		const bool bAfford = GM->Coins >= O.Cost;
+		const bool bAfford = GM->bCheatMoney || GM->Coins >= O.Cost;
 		DrawCardFace(X, Y, OW, OH, O.Def, S, false, bHover,
 		             FString::Printf(TEXT("Cost: %d"), O.Cost),
 		             bAfford ? FLinearColor(1.f, 0.85f, 0.2f) : FLinearColor(0.9f, 0.3f, 0.3f), O.bSold);
@@ -691,6 +693,114 @@ void ABRHUD::DrawUpgradeEffect(ABRBoat* Boat, float S)
 	            FLinearColor(1.f, 0.95f, 0.5f, NameFade), 1.2f * S);
 }
 
+// ---------------------------------------------------------------- cheat menu (press P)
+
+void ABRHUD::ToggleCheatMenu()
+{
+	bCheatMenu = !bCheatMenu;
+	CheatMessage.Empty();
+	DragIndex = -1;
+	Buttons.Reset();
+	UGameplayStatics::SetGamePaused(this, bCheatMenu);
+}
+
+void ABRHUD::DrawCheatMenu(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H)
+{
+	Buttons.Reset(); // nothing behind the window can be clicked
+	S = FMath::Min(S, W / 960.f);
+	const float PW = 900.f * S, PH = 720.f * S;
+	const float PX = (W - PW) * 0.5f, PY = (H - PH) * 0.5f;
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), 0.f, 0.f, W, H);
+	Panel(PX, PY, PW, PH, FLinearColor(0.06f, 0.07f, 0.10f, 0.98f), FLinearColor(1.f, 0.85f, 0.2f), 3.f * S);
+	TxtCentered(TEXT("CHEATS  (P to close)"), W * 0.5f, PY + 14.f * S, FLinearColor(1.f, 0.85f, 0.2f), 1.8f * S);
+
+	auto Button = [&](float X, float Y, float BW, const FString& Text, const FLinearColor& Fill, EBRHudAction Action, int32 Index)
+	{
+		const float BH = 50.f * S;
+		Panel(X, Y, BW, BH, Hover(X, Y, BW, BH) ? Fill * 1.6f : Fill, FLinearColor(1.f, 1.f, 1.f, 0.6f), 2.f * S);
+		TxtCentered(Text, X + BW * 0.5f, Y + 14.f * S, FLinearColor::White, 1.0f * S);
+		AddButton(X, Y, BW, BH, Action, Index);
+	};
+	const FLinearColor On(0.10f, 0.45f, 0.15f, 1.f), Off(0.30f, 0.10f, 0.10f, 1.f), Plain(0.16f, 0.18f, 0.30f, 1.f);
+	const float Left = PX + 24.f * S, Gap = 12.f * S;
+	const float ThirdW = (PW - 48.f * S - 2.f * Gap) / 3.f;
+	const float QuarterW = (PW - 48.f * S - 3.f * Gap) / 4.f;
+	float Y = PY + 70.f * S;
+
+	Button(Left, Y, ThirdW, GM->bCheatInvincible ? TEXT("Invincible: ON") : TEXT("Invincible: OFF"),
+	       GM->bCheatInvincible ? On : Off, EBRHudAction::CheatInvincible, 0);
+	Button(Left + ThirdW + Gap, Y, ThirdW, GM->bCheatMoney ? TEXT("Infinite money: ON") : TEXT("Infinite money: OFF"),
+	       GM->bCheatMoney ? On : Off, EBRHudAction::CheatMoney, 0);
+	Button(Left + 2.f * (ThirdW + Gap), Y, ThirdW, TEXT("Skip round to shop"), Plain, EBRHudAction::CheatSkip, 0);
+	Y += 68.f * S;
+
+	auto Heading = [&](const FString& Text) { Txt(Text, Left, Y, FLinearColor(0.7f, 0.9f, 1.f), 1.1f * S); Y += 30.f * S; };
+
+	Heading(FString::Printf(TEXT("CARDS  (click to add, %d / %d held)"), Boat->Hand.Num(), ABRBoat::MaxCards));
+	const TArray<FBRCardDef>& Cards = FBRCardLibrary::All();
+	for (int32 i = 0; i < Cards.Num(); ++i)
+	{
+		FLinearColor CardFill = Cards[i].Color * 0.45f;
+		CardFill.A = 1.f;
+		Button(Left + (i % 4) * (QuarterW + Gap), Y + (i / 4) * 58.f * S, QuarterW, Cards[i].Name,
+		       CardFill, EBRHudAction::CheatCard, i);
+	}
+	Y += ((Cards.Num() + 3) / 4) * 58.f * S + 8.f * S;
+
+	Heading(FString::Printf(TEXT("CHAKRAS  (%d / %d held)"), Boat->Chakras.Num(), ABRBoat::MaxChakras));
+	for (int32 i = 0; i < 3; ++i)
+	{
+		Button(Left + i * (ThirdW + Gap), Y, ThirdW, FBRCardLibrary::ChakraDef(static_cast<EBRChakra>(i)).Name,
+		       FLinearColor(0.25f, 0.10f, 0.35f, 1.f), EBRHudAction::CheatChakra, i);
+	}
+	Y += 66.f * S;
+
+	Heading(TEXT("UPGRADES"));
+	for (int32 i = 0; i < 7; ++i)
+	{
+		Button(Left + (i % 4) * (QuarterW + Gap), Y + (i / 4) * 58.f * S, QuarterW,
+		       FBRCardLibrary::UpgradeDef(static_cast<EBRStatUpgrade>(i), 0).Name,
+		       FLinearColor(0.08f, 0.28f, 0.14f, 1.f), EBRHudAction::CheatUpgrade, i);
+	}
+	Y += 2.f * 58.f * S + 14.f * S;
+
+	Button(Left, Y, ThirdW, TEXT("Remove all cards"), Off, EBRHudAction::CheatClearCards, 0);
+	Button(Left + 2.f * (ThirdW + Gap), Y, ThirdW, TEXT("Close"), Plain, EBRHudAction::CheatClose, 0);
+	if (!CheatMessage.IsEmpty())
+	{
+		TxtCentered(CheatMessage, W * 0.5f, Y + 14.f * S, FLinearColor(1.f, 1.f, 0.6f), 1.0f * S);
+	}
+}
+
+void ABRHUD::DoCheat(ABRGameMode* GM, EBRHudAction Action, int32 Index)
+{
+	ABRBoat* Boat = Cast<ABRBoat>(GetOwningPawn());
+	if (!GM || !Boat) return;
+
+	switch (Action)
+	{
+	case EBRHudAction::CheatInvincible: GM->bCheatInvincible = !GM->bCheatInvincible; break;
+	case EBRHudAction::CheatMoney:      GM->bCheatMoney = !GM->bCheatMoney; break;
+	case EBRHudAction::CheatSkip:
+		if (GM->Phase == EBRPhase::Playing) { ToggleCheatMenu(); GM->CheatSkipToShop(); }
+		else CheatMessage = TEXT("Only works during a round");
+		break;
+	case EBRHudAction::CheatCard:
+		CheatMessage = Boat->AddCard(FBRCardLibrary::All()[Index].Type) ? TEXT("Card added") : TEXT("Hand is full");
+		break;
+	case EBRHudAction::CheatChakra:
+		CheatMessage = Boat->AddChakra(static_cast<EBRChakra>(Index)) ? TEXT("Chakra added") : TEXT("Chakra slots full");
+		break;
+	case EBRHudAction::CheatUpgrade:
+		Boat->ApplyUpgrade(static_cast<EBRStatUpgrade>(Index));
+		CheatMessage = TEXT("Upgrade applied");
+		break;
+	case EBRHudAction::CheatClearCards: Boat->Hand.Reset(); CardPos.Reset(); break;
+	case EBRHudAction::CheatClose:      ToggleCheatMenu(); break;
+	default: break;
+	}
+}
+
 // ---------------------------------------------------------------- clicks and dragging
 
 bool ABRHUD::OverSellBar() const
@@ -710,6 +820,17 @@ void ABRHUD::HandleClick(float X, float Y)
 {
 	ABRGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<ABRGameMode>() : nullptr;
 	if (!GM) return;
+
+	if (bCheatMenu) // only the menu's buttons work while it is open
+	{
+		for (const FBRHudButton& B : Buttons)
+		{
+			if (X < B.X || X > B.X + B.W || Y < B.Y || Y > B.Y + B.H) continue;
+			DoCheat(GM, B.Action, B.Index);
+			return;
+		}
+		return;
+	}
 
 	// Picking up a card?
 	if (GM->Phase != EBRPhase::GameOver)
@@ -742,6 +863,7 @@ void ABRHUD::HandleClick(float X, float Y)
 		case EBRHudAction::Reroll:    GM->RerollShop(); break;
 		case EBRHudAction::NextRound: GM->StartNextRound(); break;
 		case EBRHudAction::Restart:   GM->RestartRun(); break;
+		default: break;
 		}
 		return;
 	}
