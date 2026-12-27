@@ -11,6 +11,7 @@
 class ABRGameMode;
 class ABRBoat;
 class UTexture2D;
+class UTextureRenderTarget2D;
 
 enum class EBRHudAction : uint8
 {
@@ -31,6 +32,8 @@ class ABRHUD : public AHUD
 	GENERATED_BODY()
 
 public:
+	// Draws the whole HUD through a small image so it comes out pixelated.
+	// Put new on-screen things in DrawEverything and they get the effect too.
 	virtual void DrawHUD() override;
 	void HandleClick(float X, float Y);   // mouse button went down
 	void HandleRelease(float X, float Y); // mouse button came back up
@@ -40,6 +43,9 @@ public:
 	bool IsUsingCards() const;            // holding a card, or the mouse is over one
 
 private:
+	void DrawEverything(ABRGameMode* GM, ABRBoat* Boat, float W, float H);
+	UPROPERTY(Transient) TObjectPtr<UTextureRenderTarget2D> PixelImage;
+	UCanvas* ScreenCanvas = nullptr; // the real screen: use it to turn world positions into screen positions
 	void DrawPlayingHud(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H);
 	void DrawNight(ABRBoat* Boat, float Night, float W, float H); // darkness outside the boat's light
 	void DrawEnemyArrow(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H);

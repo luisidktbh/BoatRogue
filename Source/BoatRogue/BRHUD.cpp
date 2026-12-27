@@ -4,6 +4,8 @@
 #include "BRBoat.h"
 #include "BREnemy.h"
 #include "Engine/Texture2D.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Kismet/KismetRenderingLibrary.h"
 #include "TextureResource.h"
 #include "EngineUtils.h"
 #include "BRCardLibrary.h"
@@ -14,6 +16,7 @@
 #include "CanvasTypes.h"
 #include "Math/TranslationMatrix.h"
 #include "Math/RotationMatrix.h"
+#include "Math/ScaleMatrix.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 
@@ -88,6 +91,55 @@ void ABRHUD::DrawHUD()
 
 	const float W = Canvas->SizeX;
 	const float H = Canvas->SizeY;
+	ScreenCanvas = Canvas;
+
+	const int32 Pixel = FMath::Clamp(Boat->UIPixelSize, 1, 8);
+	if (Pixel == 1)
+	{
+		DrawEverything(GM, Boat, W, H);
+		return;
+	}
+
+	// 1. A small transparent image, Pixel times smaller than the screen
+	const int32 SmallW = FMath::Max(1, FMath::CeilToInt(W / Pixel));
+	const int32 SmallH = FMath::Max(1, FMath::CeilToInt(H / Pixel));
+	if (!PixelImage || PixelImage->SizeX != SmallW || PixelImage->SizeY != SmallH)
+	{
+		PixelImage = NewObject<UTextureRenderTarget2D>(this);
+		PixelImage->RenderTargetFormat = RTF_RGBA8;
+		PixelImage->ClearColor = FLinearColor::Transparent;
+		PixelImage->Filter = TF_Nearest; // hard pixel edges when scaled back up
+		PixelImage->InitAutoFormat(SmallW, SmallH);
+		PixelImage->UpdateResourceImmediate(true);
+	}
+	UKismetRenderingLibrary::ClearRenderTarget2D(this, PixelImage, FLinearColor::Transparent);
+
+	// 2. Draw the HUD into it, shrunk
+	UCanvas* Small = nullptr;
+	FVector2D SmallSize;
+	FDrawToRenderTargetContext Context;
+	UKismetRenderingLibrary::BeginDrawCanvasToRenderTarget(this, PixelImage, Small, SmallSize, Context);
+	if (Small && Small->Canvas)
+	{
+		Canvas = Small; // DrawRect, DrawText and DrawTexture now go into the small image
+		Small->Canvas->PushRelativeTransform(FScaleMatrix(1.f / Pixel));
+		DrawEverything(GM, Boat, W, H);
+		Small->Canvas->PopTransform();
+		Canvas = ScreenCanvas;
+	}
+	UKismetRenderingLibrary::EndDrawCanvasToRenderTarget(this, Context);
+
+	// 3. Stretch it over the screen
+	if (PixelImage->GetResource())
+	{
+		FCanvasTileItem Tile(FVector2D::ZeroVector, PixelImage->GetResource(), FVector2D(SmallW * Pixel, SmallH * Pixel), FLinearColor::White);
+		Tile.BlendMode = SE_BLEND_AlphaComposite;
+		Canvas->DrawItem(Tile);
+	}
+}
+
+void ABRHUD::DrawEverything(ABRGameMode* GM, ABRBoat* Boat, float W, float H)
+{
 	const float S = FMath::Max(0.5f, H / 1080.f); // everything scales with screen height
 
 	if (GM->Phase != LastPhase)
@@ -130,7 +182,7 @@ void ABRHUD::DrawNight(ABRBoat* Boat, float Night, float W, float H)
 	const float Alpha[Rings] = { 0.00f, 0.05f, 0.65f, 1.00f };  // how dark
 	const int32 Shades = 16; // steps between clear and black
 
-	const FVector ScreenMe = Canvas->Project(Boat->GetActorLocation());
+	const FVector ScreenMe = ScreenCanvas->Project(Boat->GetActorLocation());
 	const FVector2D Middle(ScreenMe.X, ScreenMe.Y);
 	const float Radius = FMath::Max(1.f, Boat->NightCircleSize * H);
 	const float Pixel = FMath::Max(2.f, Boat->NightPixelSize);
@@ -237,12 +289,12 @@ void ABRHUD::DrawEnemyArrow(ABRGameMode* GM, ABRBoat* Boat, float S, float W, fl
 
 	// Already visible? Then no arrow. (Z <= 0 means it is behind the camera.)
 	const FVector Target = Closest->GetActorLocation();
-	const FVector OnScreen = Canvas->Project(Target);
+	const FVector OnScreen = ScreenCanvas->Project(Target);
 	if (OnScreen.Z > 0.0 && OnScreen.X >= 0.0 && OnScreen.X <= W && OnScreen.Y >= 0.0 && OnScreen.Y <= H) return;
 
 	// Direction on screen, measured with a point just beside the boat so it also works behind the camera
-	const FVector A = Canvas->Project(Me);
-	const FVector B = Canvas->Project(Me + (Target - Me).GetSafeNormal2D() * 150.0);
+	const FVector A = ScreenCanvas->Project(Me);
+	const FVector B = ScreenCanvas->Project(Me + (Target - Me).GetSafeNormal2D() * 150.0);
 	const FVector2D Dir = FVector2D(B.X - A.X, B.Y - A.Y).GetSafeNormal();
 	if (Dir.IsNearlyZero()) return;
 
@@ -654,7 +706,7 @@ void ABRHUD::DrawUpgradeEffect(ABRBoat* Boat, float S)
 	if (!Canvas || !Boat->GetUpgradeEffect(Upgrade, T)) return;
 	LoadUpgradeIcons();
 
-	const FVector Screen = Canvas->Project(Boat->GetActorLocation());
+	const FVector Screen = ScreenCanvas->Project(Boat->GetActorLocation());
 	const float Life = Boat->ArrowLife();
 	const int32 Count = FMath::Max(1, Boat->ArrowCount);
 	const int32 Index = static_cast<int32>(Upgrade);
