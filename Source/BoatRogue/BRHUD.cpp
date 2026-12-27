@@ -93,8 +93,8 @@ void ABRHUD::DrawHUD()
 	const float H = Canvas->SizeY;
 	ScreenCanvas = Canvas;
 
-	const int32 Pixel = FMath::Clamp(Boat->UIPixelSize, 1, 8);
-	if (Pixel == 1)
+	const float Pixel = FMath::Clamp(Boat->UIPixelSize, 1.f, 8.f);
+	if (Pixel < 1.01f)
 	{
 		DrawEverything(GM, Boat, W, H);
 		return;

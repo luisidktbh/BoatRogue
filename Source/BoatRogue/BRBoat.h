@@ -86,7 +86,7 @@ public:
 	bool bCharmArmed = false;   // Sacral Chakra
 
 	// Pixelates the whole HUD (cards, menus, icons, text). 1 = off, bigger = chunkier.
-	UPROPERTY(EditAnywhere, Category = "Pixel Look", meta = (ClampMin = "1", ClampMax = "8")) int32 UIPixelSize = 2;
+	UPROPERTY(EditAnywhere, Category = "Pixel Look", meta = (ClampMin = "1", ClampMax = "8")) float UIPixelSize = 1.5f;
 
 	// How far you can see around the boat at night
 	UPROPERTY(EditAnywhere, Category = "Night") float NightCircleSize = 0.36f; // circle radius, as a part of the screen height
