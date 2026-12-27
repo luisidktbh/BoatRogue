@@ -108,6 +108,7 @@ void ABRHUD::DrawHUD()
 	else if (GM->Phase == EBRPhase::GameOver) DrawGameOver(GM, S, W, H);
 
 	if (GM->Phase == EBRPhase::Playing && Night < 0.5f) DrawEnemyArrow(GM, Boat, S, W, H);
+	if (GM->Phase == EBRPhase::Playing) DrawUpgradeEffect(Boat, S);
 	if (GM->Phase != EBRPhase::GameOver)
 	{
 		DrawStatsPanel(GM, Boat, S, W, H);
@@ -616,6 +617,66 @@ void ABRHUD::DrawStatsPanel(ABRGameMode* GM, ABRBoat* Boat, float S, float W, fl
 	}
 	if (M.bEndBlast) Section(TEXT("Explosion when it disappears"), M.EndBlast);
 	if (M.bMultishot) Section(TEXT("Each side shot"), FBRCardLibrary::BuildSideShot(PreviewHand, Boat->Stats).Out);
+}
+
+// ---------------------------------------------------------------- upgrade effect
+
+// Icons come from the Content/Icon/Upgrades folder (or Icons/Upgrades), found by name
+void ABRHUD::LoadUpgradeIcons()
+{
+	if (bIconsLoaded) return;
+	bIconsLoaded = true;
+
+	auto Load = [](const TCHAR* Name) -> UTexture2D*
+	{
+		for (const TCHAR* Folder : { TEXT("/Game/Icon/Upgrades"), TEXT("/Game/Icons/Upgrades") })
+		{
+			const FString Path = FString::Printf(TEXT("%s/%s.%s"), Folder, Name, Name);
+			if (UTexture2D* Image = LoadObject<UTexture2D>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet)) return Image;
+		}
+		return nullptr;
+	};
+
+	UpgradeArrow = Load(TEXT("MainUpgradeIconV1"));
+	const TCHAR* Names[] = {
+		TEXT("HealthUpgradeIconV1"),   TEXT("SpeedUpgradeIconV1"), TEXT("CoinUpgradeIconV1"),
+		TEXT("FireRateUpgradeIconV1"), TEXT("ArmorUpgradeIconV1"), TEXT("RangeUpgradeIconV1"),
+		TEXT("BulletSpeedUpgradeIconV1") };
+	for (const TCHAR* Name : Names) UpgradeIcons.Add(Load(Name));
+}
+
+void ABRHUD::DrawUpgradeEffect(ABRBoat* Boat, float S)
+{
+	EBRStatUpgrade Upgrade;
+	float T = 0.f;
+	if (!Canvas || !Boat->GetUpgradeEffect(Upgrade, T)) return;
+	LoadUpgradeIcons();
+
+	// Pops in with a little overshoot, floats up, then fades
+	const float Pop = FMath::Min(1.f, T / 0.25f);
+	const float Grow = Pop + 0.25f * FMath::Sin(Pop * PI);
+	const float Fade = FMath::Clamp((ABRBoat::UpgradeEffectTime - T) / 0.35f, 0.f, 1.f);
+	const FVector Screen = Canvas->Project(Boat->GetActorLocation());
+	const float CenterX = Screen.X;
+	const float Bottom = Screen.Y - 70.f * S - 50.f * S * (T / ABRBoat::UpgradeEffectTime);
+	const float Height = 170.f * S * Grow;
+
+	// Both pictures use the same box, so the icon sits where it was placed in Photoshop
+	auto Picture = [&](UTexture2D* Image, float Alpha)
+	{
+		if (!Image || Image->GetSizeY() <= 0) return;
+		const float Width = Height * Image->GetSizeX() / Image->GetSizeY();
+		DrawTexture(Image, CenterX - Width * 0.5f, Bottom - Height, Width, Height, 0.f, 0.f, 1.f, 1.f,
+		            FLinearColor(1.f, 1.f, 1.f, Alpha), BLEND_Translucent);
+	};
+	Picture(UpgradeArrow, Fade);
+	const int32 Index = static_cast<int32>(Upgrade);
+	if (UpgradeIcons.IsValidIndex(Index))
+	{
+		Picture(UpgradeIcons[Index], Fade * FMath::Clamp((T - 0.2f) / 0.15f, 0.f, 1.f)); // icon appears after the arrow
+	}
+
+	TxtCentered(FBRCardLibrary::UpgradeDef(Upgrade, 0).Name, CenterX, Bottom + 4.f * S, FLinearColor(1.f, 0.95f, 0.5f, Fade), 1.2f * S);
 }
 
 // ---------------------------------------------------------------- clicks and dragging

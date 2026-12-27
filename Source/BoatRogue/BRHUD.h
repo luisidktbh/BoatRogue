@@ -42,6 +42,11 @@ private:
 	void DrawStatsPanel(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H);
 	bool bStatsOut = false;
 	float StatsSlide = 0.f; // 0 = only the tab shows, 1 = fully out
+	void DrawUpgradeEffect(ABRBoat* Boat, float S);
+	void LoadUpgradeIcons();
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> UpgradeArrow;
+	UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> UpgradeIcons; // same order as EBRStatUpgrade
+	bool bIconsLoaded = false;
 	void DrawGameOver(ABRGameMode* GM, float S, float W, float H);
 
 	void Txt(const FString& Text, float X, float Y, const FLinearColor& Color, float Scale);

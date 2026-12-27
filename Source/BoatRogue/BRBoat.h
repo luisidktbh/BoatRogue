@@ -62,6 +62,11 @@ public:
 	void ApplyUpgrade(EBRStatUpgrade Upgrade);
 	void ResetForRound();
 
+	// ---- Upgrade effect: the boat wobbles and an arrow pops up. Upgrades bought in the shop
+	// ---- wait here and play one after another once the round starts.
+	static constexpr float UpgradeEffectTime = 1.4f;
+	bool GetUpgradeEffect(EBRStatUpgrade& OutUpgrade, float& OutSeconds) const;
+
 	// ---- Chakras (single use) ----
 	TArray<EBRChakra> Chakras;
 	static constexpr int32 MaxChakras = 2;
@@ -84,4 +89,7 @@ private:
 	FVector SailVelocity = FVector::ZeroVector;
 	float FireCooldown = 0.f;
 	float InvulnTimer = 0.f;
+	TArray<EBRStatUpgrade> UpgradeQueue;
+	float UpgradeClock = 0.f;                   // below 0 = short pause before the effect
+	FVector BodyScale = FVector::OneVector;     // BodyRoot's normal size
 };

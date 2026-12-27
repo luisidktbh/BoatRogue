@@ -93,6 +93,7 @@ void ABRBoat::BeginPlay()
 {
 	Super::BeginPlay();
 	Health = Stats.MaxHealth;
+	BodyScale = BodyRoot->GetRelativeScale3D();
 	CameraArm->SetRelativeRotation(FRotator(CameraPitch, 0.f, 0.f));
 	CameraArm->TargetArmLength = CameraDistance;
 
@@ -123,6 +124,23 @@ void ABRBoat::Tick(float DeltaSeconds)
 	if (!PC || !GM) return;
 	const bool bPlaying = (GM->Phase == EBRPhase::Playing);
 	NightLight->SetIntensity(NightLightBrightness * GM->GetNight());
+
+	// ---- Upgrade wobble: stretch up, squash, settle ----
+	float Stretch = 0.f;
+	if (bPlaying && UpgradeQueue.Num() > 0)
+	{
+		UpgradeClock += DeltaSeconds;
+		if (UpgradeClock >= UpgradeEffectTime)
+		{
+			UpgradeQueue.RemoveAt(0);
+			UpgradeClock = 0.f;
+		}
+		else if (UpgradeClock > 0.f)
+		{
+			Stretch = 0.4f * FMath::Sin(UpgradeClock * 16.f) * FMath::Exp(-UpgradeClock * 3.5f);
+		}
+	}
+	BodyRoot->SetRelativeScale3D(BodyScale * FVector(1.f - Stretch * 0.5f, 1.f - Stretch * 0.5f, 1.f + Stretch));
 
 	// ---- Aim: where does the mouse ray hit the water plane? ----
 	FVector RayOrigin, RayDir;
@@ -287,8 +305,19 @@ bool ABRBoat::RemoveCard(int32 Index, EBRCardType& OutCard)
 	return true;
 }
 
+bool ABRBoat::GetUpgradeEffect(EBRStatUpgrade& OutUpgrade, float& OutSeconds) const
+{
+	if (UpgradeQueue.Num() == 0 || UpgradeClock <= 0.f) return false;
+	OutUpgrade = UpgradeQueue[0];
+	OutSeconds = UpgradeClock;
+	return true;
+}
+
 void ABRBoat::ApplyUpgrade(EBRStatUpgrade Upgrade)
 {
+	if (UpgradeQueue.Num() == 0) UpgradeClock = -0.4f;
+	UpgradeQueue.Add(Upgrade);
+
 	switch (Upgrade)
 	{
 	case EBRStatUpgrade::MaxHealth: Stats.MaxHealth += 25.f; Health = FMath::Min(Stats.MaxHealth, Health + 25.f); break;
