@@ -11,6 +11,7 @@
 class ABRGameMode;
 class ABRBoat;
 class UTexture2D;
+class UFont;
 class UTextureRenderTarget2D;
 
 enum class EBRHudAction : uint8
@@ -59,6 +60,12 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> UpgradeArrow;
 	UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> UpgradeIcons; // same order as EBRStatUpgrade
 	bool bIconsLoaded = false;
+	// The m6x11 pixel font from Content/Fonts, if it has been imported
+	void LoadPixelFont();
+	UFont* TextFont(float& Scale) const;
+	UPROPERTY(Transient) TObjectPtr<UFont> PixelFont;
+	float PixelFontFix = 1.f; // makes it the same height as the old font
+	bool bFontLoaded = false;
 	void DrawCheatMenu(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H);
 	void DoCheat(ABRGameMode* GM, EBRHudAction Action, int32 Index);
 	bool bCheatMenu = false;

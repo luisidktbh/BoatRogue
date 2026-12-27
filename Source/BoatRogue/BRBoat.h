@@ -88,6 +88,9 @@ public:
 	// Experimental HUD pixelation: colors wash out above 1, so leave it at 1 (off).
 	UPROPERTY(EditAnywhere, Category = "Pixel Look", meta = (ClampMin = "1", ClampMax = "8")) float UIPixelSize = 1.f;
 
+	// Upgrade icons are turned into pixel art this many pixels tall. Lower = chunkier, 0 = leave them as they are.
+	UPROPERTY(EditAnywhere, Category = "Pixel Look", meta = (ClampMin = "0", ClampMax = "256")) int32 IconPixels = 48;
+
 	// How far you can see around the boat at night
 	UPROPERTY(EditAnywhere, Category = "Night") float NightCircleSize = 0.36f; // circle radius, as a part of the screen height
 	UPROPERTY(EditAnywhere, Category = "Night", meta = (ClampMin = "2")) float NightPixelSize = 6.f; // match PixelSize in M_PixeLate

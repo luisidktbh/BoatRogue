@@ -4,6 +4,7 @@
 #include "BRBoat.h"
 #include "BREnemy.h"
 #include "Engine/Texture2D.h"
+#include "Engine/Font.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Kismet/KismetRenderingLibrary.h"
 #include "TextureResource.h"
@@ -22,15 +23,44 @@
 
 // ---------------------------------------------------------------- helpers
 
+void ABRHUD::LoadPixelFont()
+{
+	if (bFontLoaded) return;
+	bFontLoaded = true;
+
+	for (const TCHAR* Name : { TEXT("m6x11_Font"), TEXT("m6x11"), TEXT("m6x11plus_Font"), TEXT("m6x11plus") })
+	{
+		const FString Path = FString::Printf(TEXT("/Game/Fonts/%s.%s"), Name, Name);
+		PixelFont = LoadObject<UFont>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (PixelFont) break;
+	}
+	if (!PixelFont) return;
+
+	float TW = 0.f, Normal = 0.f, Mine = 0.f;
+	GetTextSize(TEXT("Ag"), TW, Normal, GEngine->GetMediumFont(), 1.f);
+	GetTextSize(TEXT("Ag"), TW, Mine, PixelFont, 1.f);
+	if (Normal > 0.f && Mine > 0.f) PixelFontFix = Normal / Mine;
+}
+
+UFont* ABRHUD::TextFont(float& Scale) const
+{
+	if (!PixelFont) return GEngine->GetMediumFont();
+	Scale *= PixelFontFix;
+	return PixelFont;
+}
+
 void ABRHUD::Txt(const FString& Text, float X, float Y, const FLinearColor& Color, float Scale)
 {
-	DrawText(Text, Color, X, Y, GEngine->GetMediumFont(), Scale);
+	UFont* Font = TextFont(Scale);
+	DrawText(Text, Color, X, Y, Font, Scale);
 }
 
 void ABRHUD::TxtCentered(const FString& Text, float CenterX, float Y, const FLinearColor& Color, float Scale)
 {
 	float TW = 0.f, TH = 0.f;
-	GetTextSize(Text, TW, TH, GEngine->GetMediumFont(), Scale);
+	float Sized = Scale;
+	UFont* Font = TextFont(Sized);
+	GetTextSize(Text, TW, TH, Font, Sized);
 	Txt(Text, CenterX - TW * 0.5f, Y, Color, Scale);
 }
 
@@ -92,6 +122,7 @@ void ABRHUD::DrawHUD()
 	const float W = Canvas->SizeX;
 	const float H = Canvas->SizeY;
 	ScreenCanvas = Canvas;
+	LoadPixelFont();
 
 	const float Pixel = FMath::Clamp(Boat->UIPixelSize, 1.f, 8.f);
 	if (Pixel < 1.01f)
@@ -675,6 +706,62 @@ void ABRHUD::DrawStatsPanel(ABRGameMode* GM, ABRBoat* Boat, float S, float W, fl
 
 // ---------------------------------------------------------------- upgrade effect
 
+namespace
+{
+	// Shrinks a picture to Rows pixels tall with hard edges, so it looks like pixel art.
+	// Reads the imported source picture, which is there when playing from the editor.
+	UTexture2D* Pixelate(UTexture2D* Image, int32 Rows)
+	{
+#if WITH_EDITORONLY_DATA
+		if (!Image || Rows <= 0 || !Image->Source.IsValid() || Image->Source.GetFormat() != TSF_BGRA8) return Image;
+
+		const int32 BigW = Image->Source.GetSizeX();
+		const int32 BigH = Image->Source.GetSizeY();
+		const int32 H = FMath::Min(Rows, BigH);
+		const int32 W = FMath::Max(1, FMath::RoundToInt(float(BigW) * H / BigH));
+		TArray64<uint8> Big;
+		if (!Image->Source.GetMipData(Big, 0) || Big.Num() < int64(BigW) * BigH * 4) return Image;
+
+		TArray<FColor> Small;
+		Small.Init(FColor(0, 0, 0, 0), W * H);
+		for (int32 Y = 0; Y < H; ++Y)
+		{
+			for (int32 X = 0; X < W; ++X)
+			{
+				const int32 X0 = X * BigW / W, X1 = FMath::Max(X0 + 1, (X + 1) * BigW / W);
+				const int32 Y0 = Y * BigH / H, Y1 = FMath::Max(Y0 + 1, (Y + 1) * BigH / H);
+				int64 B = 0, G = 0, R = 0, A = 0;
+				for (int32 SY = Y0; SY < Y1; ++SY)
+				{
+					for (int32 SX = X0; SX < X1; ++SX)
+					{
+						const uint8* P = &Big[(int64(SY) * BigW + SX) * 4];
+						B += P[0] * P[3]; G += P[1] * P[3]; R += P[2] * P[3]; A += P[3];
+					}
+				}
+				// Each block is either solid or empty
+				if (A >= int64(128) * (X1 - X0) * (Y1 - Y0))
+				{
+					Small[Y * W + X] = FColor(uint8(R / A), uint8(G / A), uint8(B / A), 255);
+				}
+			}
+		}
+
+		UTexture2D* Result = UTexture2D::CreateTransient(W, H, PF_B8G8R8A8);
+		if (!Result || !Result->GetPlatformData() || Result->GetPlatformData()->Mips.Num() == 0) return Image;
+		Result->Filter = TF_Nearest; // no smoothing when it is drawn bigger
+		FTexture2DMipMap& Mip = Result->GetPlatformData()->Mips[0];
+		void* Data = Mip.BulkData.Lock(LOCK_READ_WRITE);
+		FMemory::Memcpy(Data, Small.GetData(), Small.Num() * sizeof(FColor));
+		Mip.BulkData.Unlock();
+		Result->UpdateResource();
+		return Result;
+#else
+		return Image;
+#endif
+	}
+}
+
 // Icons come from the Content/Icon/Upgrades folder (or Icons/Upgrades), found by name
 void ABRHUD::LoadUpgradeIcons()
 {
@@ -691,12 +778,14 @@ void ABRHUD::LoadUpgradeIcons()
 		return nullptr;
 	};
 
-	UpgradeArrow = Load(TEXT("MainUpgradeIconV1"));
+	const ABRBoat* Me = Cast<ABRBoat>(GetOwningPawn());
+	const int32 Rows = Me ? Me->IconPixels : 0;
+	UpgradeArrow = Pixelate(Load(TEXT("MainUpgradeIconV1")), Rows);
 	const TCHAR* Names[] = {
 		TEXT("HealthUpgradeIconV1"),   TEXT("SpeedUpgradeIconV1"), TEXT("CoinUpgradeIconV1"),
 		TEXT("FireRateUpgradeIconV1"), TEXT("ArmorUpgradeIconV1"), TEXT("RangeUpgradeIconV1"),
 		TEXT("BulletSpeedUpgradeIconV1") };
-	for (const TCHAR* Name : Names) UpgradeIcons.Add(Load(Name));
+	for (const TCHAR* Name : Names) UpgradeIcons.Add(Pixelate(Load(Name), Rows));
 }
 
 void ABRHUD::DrawUpgradeEffect(ABRBoat* Boat, float S)
