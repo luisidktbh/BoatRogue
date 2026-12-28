@@ -15,6 +15,8 @@
 #include "Engine/StaticMeshActor.h"
 #include "Engine/DirectionalLight.h"
 #include "Components/DirectionalLightComponent.h"
+#include "Engine/SkyLight.h"
+#include "Components/SkyLightComponent.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "DrawDebugHelpers.h"
@@ -52,6 +54,7 @@ void ABRGameMode::BeginPlay()
 		}
 	}
 	SpawnOcean();
+	FindLights();
 	bBeginPlayDone = true;
 	TryStartRun();
 }
@@ -82,6 +85,48 @@ void ABRGameMode::TryStartRun()
 ABRBoat* ABRGameMode::GetBoat() const
 {
 	return Cast<ABRBoat>(UGameplayStatics::GetPlayerPawn(this, 0));
+}
+
+void ABRGameMode::FindLights()
+{
+	for (TActorIterator<ADirectionalLight> It(GetWorld()); It; ++It)
+	{
+		SunLight = It->GetLightComponent();
+		break;
+	}
+
+	USkyLightComponent* NightOne = nullptr;
+	for (TActorIterator<ASkyLight> It(GetWorld()); It; ++It)
+	{
+		if (It->ActorHasTag(TEXT("NightSky"))) NightOne = It->GetLightComponent();
+		else SkyLight = It->GetLightComponent();
+	}
+
+	if (SunLight)
+	{
+		if (SunLight->Mobility == EComponentMobility::Static) SunLight->SetMobility(EComponentMobility::Movable);
+		DaySunIntensity = SunLight->Intensity;
+	}
+	if (SkyLight)
+	{
+		if (SkyLight->Mobility == EComponentMobility::Static) SkyLight->SetMobility(EComponentMobility::Movable);
+		DaySkyIntensity = SkyLight->Intensity;
+		DaySkyColor = FLinearColor(SkyLight->LightColor);
+		NightSkyIntensity = NightOne ? NightOne->Intensity : DaySkyIntensity * NightSkyAmount;
+		NightSkyColor = NightOne ? FLinearColor(NightOne->LightColor) : DaySkyColor * NightSkyTint;
+	}
+	// Unreal only uses one sky light at a time, so the night one just holds the settings
+	if (NightOne) NightOne->SetVisibility(false);
+}
+
+void ABRGameMode::ApplyNightLighting(float Night)
+{
+	if (SunLight) SunLight->SetIntensity(DaySunIntensity * FMath::Lerp(1.f, NightSunAmount, Night));
+	if (SkyLight)
+	{
+		SkyLight->SetIntensity(FMath::Lerp(DaySkyIntensity, NightSkyIntensity, Night));
+		SkyLight->SetLightColor(FMath::Lerp(DaySkyColor, NightSkyColor, Night));
+	}
 }
 
 float ABRGameMode::GetNight() const
@@ -183,6 +228,9 @@ void ABRGameMode::RestartRun()
 void ABRGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+
+	// Daylight in the shop and with Third Eye, the same as the screen darkness
+	ApplyNightLighting((Phase == EBRPhase::Playing && !bNightSight) ? GetNight() : 0.f);
 
 	if (Phase != EBRPhase::Playing || Round <= 0) return;
 

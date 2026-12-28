@@ -48,9 +48,24 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Night", meta = (ClampMin = "1")) float DaySeconds = 40.f;
 	UPROPERTY(EditAnywhere, Category = "Night", meta = (ClampMin = "0.1")) float TwilightSeconds = 6.f; // fading in or out
 	UPROPERTY(EditAnywhere, Category = "Night", meta = (ClampMin = "1")) float NightSeconds = 30.f;
+	// The lighting fades from day to night. A second Sky Light tagged "NightSky" sets the night
+	// sky (its color and intensity). Without one, the two Night Sky values below are used.
+	UPROPERTY(EditAnywhere, Category = "Night", meta = (ClampMin = "0")) float NightSunAmount = 0.15f; // sun brightness at night, 1 = same as day
+	UPROPERTY(EditAnywhere, Category = "Night", meta = (ClampMin = "0")) float NightSkyAmount = 0.4f;
+	UPROPERTY(EditAnywhere, Category = "Night") FLinearColor NightSkyTint = FLinearColor(0.35f, 0.45f, 1.f);
 	float CycleTime = 0.f;
 	bool bNightSight = false; // Third Eye Chakra
 	float GetNight() const;   // 0 = day, 1 = full night
+
+private:
+	void FindLights();
+	void ApplyNightLighting(float Night);
+	UPROPERTY(Transient) TObjectPtr<class ULightComponent> SunLight;
+	UPROPERTY(Transient) TObjectPtr<class USkyLightComponent> SkyLight;
+	float DaySunIntensity = 0.f, DaySkyIntensity = 0.f, NightSkyIntensity = 0.f;
+	FLinearColor DaySkyColor = FLinearColor::White, NightSkyColor = FLinearColor::White;
+
+public:
 
 	// ---- Run state (read by the HUD) ----
 	int32 TrashLeft = 0;

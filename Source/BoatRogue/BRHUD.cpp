@@ -209,9 +209,9 @@ void ABRHUD::DrawEverything(ABRGameMode* GM, ABRBoat* Boat, float W, float H)
 void ABRHUD::DrawNight(ABRBoat* Boat, float Night, float W, float H)
 {
 	const int32 Rings = 4;
-	const float Size[Rings]  = { 0.00f, 0.60f, 0.82f, 1.00f };  // part of the circle radius
-	const float Alpha[Rings] = { 0.00f, 0.05f, 0.65f, 1.00f };  // how dark
-	const int32 Shades = 16; // steps between clear and black
+	const float Size[Rings]  = { 0.00f, 0.70f, 0.85f, 1.00f };  // part of the circle radius
+	const float Alpha[Rings] = { 0.00f, 0.00f, 0.60f, 1.00f };  // how dark (fully clear in the middle)
+	const int32 Shades = 32; // steps between clear and black
 
 	const FVector ScreenMe = ScreenCanvas->Project(Boat->GetActorLocation());
 	const FVector2D Middle(ScreenMe.X, ScreenMe.Y);
