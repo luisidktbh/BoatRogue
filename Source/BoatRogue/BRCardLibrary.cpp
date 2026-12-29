@@ -68,6 +68,11 @@ const TArray<FBRCardDef>& FBRCardLibrary::All()
 		D.Color = FLinearColor(0.35f, 0.40f, 0.85f);
 		D.Lines = { TEXT("Fire 3 projectiles"), TEXT("(each does 60% damage"), TEXT("on the two sides). Only"), TEXT("cards RIGHT of me affect"), TEXT("the side shots.") };
 		Cards.Add(D);
+
+		D = FBRCardDef(); D.Type = EBRCardType::OilLamp; D.Name = TEXT("Oil Lamp"); D.Cost = 12;
+		D.Color = FLinearColor(0.85f, 0.65f, 0.15f);
+		D.Lines = { TEXT("Hit at night: see 25%"), TEXT("further for 60 seconds."), TEXT("Then rests for 2 rounds.") };
+		Cards.Add(D);
 	}
 	return Cards;
 }

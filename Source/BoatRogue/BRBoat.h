@@ -84,6 +84,9 @@ public:
 	void UseChakra(int32 Index);
 	float ShieldTimer = 0.f;    // Base Chakra
 	bool bCharmArmed = false;   // Sacral Chakra
+	float LampTimer = 0.f;      // Oil Lamp: seconds of extra sight left
+	int32 LampReadyRound = 0;   // Oil Lamp: first round it can light again
+	float GetSightScale() const; // 1 = normal night visibility
 
 	// Experimental HUD pixelation: colors wash out above 1, so leave it at 1 (off).
 	UPROPERTY(EditAnywhere, Category = "Pixel Look", meta = (ClampMin = "1", ClampMax = "8")) float UIPixelSize = 1.f;

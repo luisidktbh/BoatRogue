@@ -215,7 +215,7 @@ void ABRHUD::DrawNight(ABRBoat* Boat, float Night, float W, float H)
 
 	const FVector ScreenMe = ScreenCanvas->Project(Boat->GetActorLocation());
 	const FVector2D Middle(ScreenMe.X, ScreenMe.Y);
-	const float Radius = FMath::Max(1.f, Boat->NightCircleSize * H);
+	const float Radius = FMath::Max(1.f, Boat->NightCircleSize * Boat->GetSightScale() * H);
 	const float Pixel = FMath::Max(2.f, Boat->NightPixelSize);
 
 	auto ShadeAt = [&](float X, float Y)
@@ -380,6 +380,12 @@ void ABRHUD::DrawPlayingHud(ABRGameMode* GM, ABRBoat* Boat, float S, float W, fl
 	}
 	if (Boat->ShieldTimer > 0.f) Status(FString::Printf(TEXT("IMMUNE %.0fs"), Boat->ShieldTimer), FLinearColor(1.f, 0.9f, 0.3f));
 	if (Boat->bCharmArmed)       Status(TEXT("Next attacker joins you"), FLinearColor(0.4f, 1.f, 0.5f));
+	if (Boat->Hand.Contains(EBRCardType::OilLamp))
+	{
+		const FLinearColor Amber(1.f, 0.75f, 0.3f);
+		if (Boat->LampTimer > 0.f)                 Status(FString::Printf(TEXT("Oil lamp lit %.0fs"), Boat->LampTimer), Amber);
+		else if (GM->Round < Boat->LampReadyRound) Status(FString::Printf(TEXT("Oil lamp ready in round %d"), Boat->LampReadyRound), Amber);
+	}
 	if (GM->bNightSight)         Status(TEXT("Third Eye open"), FLinearColor(0.85f, 0.6f, 1.f));
 
 	if (GM->Phase == EBRPhase::Playing)

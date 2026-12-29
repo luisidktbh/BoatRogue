@@ -11,7 +11,7 @@
 #include "BRTypes.generated.h"
 
 UENUM(BlueprintType)
-enum class EBRCardType : uint8 { Boomerang, Explosive, ChainLightning, Rock, Banana, Tornado, Cocktail, DragonBreath, Cannon, Lifeboat, Multishot };
+enum class EBRCardType : uint8 { Boomerang, Explosive, ChainLightning, Rock, Banana, Tornado, Cocktail, DragonBreath, Cannon, Lifeboat, Multishot, OilLamp };
 
 UENUM(BlueprintType)
 enum class EBRStatUpgrade : uint8 { MaxHealth, MoveSpeed, CoinBonus, FireRate, Armor, Range, BulletSpeed };

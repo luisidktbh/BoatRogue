@@ -117,6 +117,7 @@ void ABRBoat::Tick(float DeltaSeconds)
 
 	InvulnTimer = FMath::Max(0.f, InvulnTimer - DeltaSeconds);
 	ShieldTimer = FMath::Max(0.f, ShieldTimer - DeltaSeconds);
+	if (GM->Phase == EBRPhase::Playing) LampTimer = FMath::Max(0.f, LampTimer - DeltaSeconds);
 	FireCooldown -= DeltaSeconds;
 
 	APlayerController* PC = Cast<APlayerController>(GetController());
@@ -124,6 +125,7 @@ void ABRBoat::Tick(float DeltaSeconds)
 	if (!PC || !GM) return;
 	const bool bPlaying = (GM->Phase == EBRPhase::Playing);
 	NightLight->SetIntensity(NightLightBrightness * GM->GetNight());
+	NightLight->SetAttenuationRadius(1000.f * GetSightScale());
 
 	// ---- Upgrade wobble: stretch up, squash, settle ----
 	float Stretch = 0.f;
@@ -257,6 +259,13 @@ float ABRBoat::TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent, A
 		}
 	}
 	const ABRGameMode* Rules = GetWorld()->GetAuthGameMode<ABRGameMode>();
+
+	// Oil Lamp: a hit at night lights it (checked before the invincible cheat so it can be tested)
+	if (Rules && InvulnTimer <= 0.f && Hand.Contains(EBRCardType::OilLamp) && Rules->GetNight() > 0.f && Rules->Round >= LampReadyRound)
+	{
+		LampTimer = 60.f;
+		LampReadyRound = Rules->Round + 3; // skips the next 2 rounds
+	}
 	if (Rules && Rules->bCheatInvincible) return 0.f;
 	if (InvulnTimer > 0.f || ShieldTimer > 0.f) return 0.f;
 
@@ -338,6 +347,11 @@ bool ABRBoat::AddChakra(EBRChakra Chakra)
 	if (Chakras.Num() >= MaxChakras) return false;
 	Chakras.Add(Chakra);
 	return true;
+}
+
+float ABRBoat::GetSightScale() const
+{
+	return (LampTimer > 0.f && Hand.Contains(EBRCardType::OilLamp)) ? 1.25f : 1.f;
 }
 
 void ABRBoat::UseChakra(int32 Index)
