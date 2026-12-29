@@ -358,10 +358,10 @@ void ABRHUD::DrawPlayingHud(ABRGameMode* GM, ABRBoat* Boat, float S, float W, fl
 {
 	// Health bar
 	const float BX = 20.f * S, BY = 20.f * S, BW = 340.f * S, BH = 28.f * S;
-	const float Frac = FMath::Clamp(Boat->Health / FMath::Max(1.f, Boat->Stats.MaxHealth), 0.f, 1.f);
+	const float Frac = FMath::Clamp(Boat->Health / FMath::Max(1.f, Boat->GetMaxHealth()), 0.f, 1.f);
 	Panel(BX, BY, BW, BH, FLinearColor(0.15f, 0.02f, 0.02f), FLinearColor::Black, 3.f * S);
 	DrawRect(FLinearColor(0.85f, 0.15f, 0.15f), BX, BY, BW * Frac, BH);
-	Txt(FString::Printf(TEXT("HP %d / %d"), FMath::RoundToInt(Boat->Health), FMath::RoundToInt(Boat->Stats.MaxHealth)),
+	Txt(FString::Printf(TEXT("HP %d / %d"), FMath::RoundToInt(Boat->Health), FMath::RoundToInt(Boat->GetMaxHealth())),
 	    BX + 10.f * S, BY + 4.f * S, FLinearColor::White, 1.1f * S);
 
 	Txt(FString::Printf(TEXT("ROUND %d"), GM->Round), BX, BY + 44.f * S, FLinearColor(1.f, 0.9f, 0.3f), 1.7f * S);
@@ -668,7 +668,7 @@ void ABRHUD::DrawStatsPanel(ABRGameMode* GM, ABRBoat* Boat, float S, float W, fl
 	const FBRBoatStats& B = Boat->Stats;
 	const FLinearColor Gold(1.f, 0.9f, 0.4f), Value(0.7f, 1.f, 0.8f);
 	Line(TEXT("BOAT"), Gold);
-	Line(FString::Printf(TEXT("   Max health %.0f  |  Speed %.0f"), B.MaxHealth, B.MoveSpeed), Value);
+	Line(FString::Printf(TEXT("   Max health %.0f  |  Speed %.0f"), Boat->GetMaxHealth(), Boat->GetMoveSpeed()), Value);
 	Line(FString::Printf(TEXT("   Damage taken %.0f%%  |  Coins x%.2f"), B.DamageTaken * 100.f, B.CoinMultiplier), Value);
 	PY += 12.f * S;
 
@@ -709,6 +709,7 @@ void ABRHUD::DrawStatsPanel(ABRGameMode* GM, ABRBoat* Boat, float S, float W, fl
 	}
 	if (M.bEndBlast) Section(TEXT("Explosion when it disappears"), M.EndBlast);
 	if (M.bMultishot) Section(TEXT("Each side shot"), FBRCardLibrary::BuildSideShot(PreviewHand, Boat->Stats).Out);
+	if (M.ThornsDamage > 0.f) Line(FString::Printf(TEXT("Thorns %.0f"), M.ThornsDamage), FLinearColor::White);
 }
 
 // ---------------------------------------------------------------- upgrade effect
@@ -856,7 +857,7 @@ void ABRHUD::DrawCheatMenu(ABRGameMode* GM, ABRBoat* Boat, float S, float W, flo
 {
 	Buttons.Reset(); // nothing behind the window can be clicked
 	S = FMath::Min(S, W / 960.f);
-	const float PW = 900.f * S, PH = 720.f * S;
+	const float PW = 900.f * S, PH = 780.f * S;
 	const float PX = (W - PW) * 0.5f, PY = (H - PH) * 0.5f;
 	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), 0.f, 0.f, W, H);
 	Panel(PX, PY, PW, PH, FLinearColor(0.06f, 0.07f, 0.10f, 0.98f), FLinearColor(1.f, 0.85f, 0.2f), 3.f * S);
@@ -873,6 +874,7 @@ void ABRHUD::DrawCheatMenu(ABRGameMode* GM, ABRBoat* Boat, float S, float W, flo
 	const float Left = PX + 24.f * S, Gap = 12.f * S;
 	const float ThirdW = (PW - 48.f * S - 2.f * Gap) / 3.f;
 	const float QuarterW = (PW - 48.f * S - 3.f * Gap) / 4.f;
+	const float FifthW = (PW - 48.f * S - 4.f * Gap) / 5.f;
 	float Y = PY + 70.f * S;
 
 	Button(Left, Y, ThirdW, GM->bCheatInvincible ? TEXT("Invincible: ON") : TEXT("Invincible: OFF"),
@@ -890,10 +892,10 @@ void ABRHUD::DrawCheatMenu(ABRGameMode* GM, ABRBoat* Boat, float S, float W, flo
 	{
 		FLinearColor CardFill = Cards[i].Color * 0.45f;
 		CardFill.A = 1.f;
-		Button(Left + (i % 4) * (QuarterW + Gap), Y + (i / 4) * 58.f * S, QuarterW, Cards[i].Name,
+		Button(Left + (i % 5) * (FifthW + Gap), Y + (i / 5) * 58.f * S, FifthW, Cards[i].Name,
 		       CardFill, EBRHudAction::CheatCard, i);
 	}
-	Y += ((Cards.Num() + 3) / 4) * 58.f * S + 8.f * S;
+	Y += ((Cards.Num() + 4) / 5) * 58.f * S + 8.f * S;
 
 	Heading(FString::Printf(TEXT("CHAKRAS  (%d / %d held)"), Boat->Chakras.Num(), ABRBoat::MaxChakras));
 	for (int32 i = 0; i < 3; ++i)
@@ -949,7 +951,7 @@ void ABRHUD::DoCheat(ABRGameMode* GM, EBRHudAction Action, int32 Index)
 		GM->bNightSight = false;
 		CheatMessage = TEXT("Night starts when you close the menu");
 		break;
-	case EBRHudAction::CheatClearCards: Boat->Hand.Reset(); CardPos.Reset(); break;
+	case EBRHudAction::CheatClearCards: Boat->Hand.Reset(); Boat->SyncMaxHealth(); CardPos.Reset(); break;
 	case EBRHudAction::CheatClose:      ToggleCheatMenu(); break;
 	default: break;
 	}

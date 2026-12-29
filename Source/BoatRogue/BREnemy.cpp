@@ -230,6 +230,10 @@ float ABREnemy::TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent, 
 	Health -= DamageAmount;
 	if (Health <= 0.f)
 	{
+		if (!bAlly)
+		{
+			if (ABRBoat* Boat = Cast<ABRBoat>(UGameplayStatics::GetPlayerPawn(this, 0))) Boat->OnEnemyKilled();
+		}
 #if ENABLE_DRAW_DEBUG
 		DrawDebugSphere(GetWorld(), GetActorLocation(), 160.f, 12, FColor::White, false, 0.3f, 0, 4.f); // placeholder death puff
 #endif

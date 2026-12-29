@@ -62,6 +62,12 @@ public:
 	void ApplyUpgrade(EBRStatUpgrade Upgrade);
 	void ResetForRound();
 
+	// Stats with the cards in your hand applied
+	float GetMaxHealth() const;
+	float GetMoveSpeed() const;
+	void SyncMaxHealth();   // call after the hand changes: health keeps the same fraction of the bar
+	void OnEnemyKilled();   // Leech heals here
+
 	// ---- Upgrade effect: the boat wobbles and an arrow pops up. Upgrades bought in the shop
 	// ---- wait here and play one after another once the round starts.
 	UPROPERTY(EditAnywhere, Category = "Upgrade Effect", meta = (ClampMin = "1", ClampMax = "10")) int32 ArrowCount = 1;
@@ -111,6 +117,7 @@ private:
 	FVector AimDir = FVector::ForwardVector;
 	FVector SailVelocity = FVector::ZeroVector;
 	float FireCooldown = 0.f;
+	float LastMaxHealth = 100.f;
 	float InvulnTimer = 0.f;
 	TArray<EBRStatUpgrade> UpgradeQueue;
 	float UpgradeClock = 0.f;                   // below 0 = short pause before the effect

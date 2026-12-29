@@ -92,7 +92,8 @@ ABRBoat::ABRBoat()
 void ABRBoat::BeginPlay()
 {
 	Super::BeginPlay();
-	Health = Stats.MaxHealth;
+	LastMaxHealth = GetMaxHealth();
+	Health = LastMaxHealth;
 	BodyScale = BodyRoot->GetRelativeScale3D();
 	CameraArm->SetRelativeRotation(FRotator(CameraPitch, 0.f, 0.f));
 	CameraArm->TargetArmLength = CameraDistance;
@@ -108,6 +109,7 @@ void ABRBoat::BeginPlay()
 void ABRBoat::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	SyncMaxHealth();
 
 	// Ride the waves
 	const float Time = GetWorld()->GetTimeSeconds();
@@ -166,7 +168,7 @@ void ABRBoat::Tick(float DeltaSeconds)
 		if (PC->IsInputKeyDown(EKeys::D) || PC->IsInputKeyDown(EKeys::Right)) In.Y += 1.f;
 		if (PC->IsInputKeyDown(EKeys::A) || PC->IsInputKeyDown(EKeys::Left))  In.Y -= 1.f;
 	}
-	const FVector Wish = In.IsNearlyZero() ? FVector::ZeroVector : In.GetSafeNormal() * Stats.MoveSpeed;
+	const FVector Wish = In.IsNearlyZero() ? FVector::ZeroVector : In.GetSafeNormal() * GetMoveSpeed();
 	const float Accel = Wish.IsNearlyZero() ? 1200.f : 3500.f; // boats drift a bit when you let go
 	SailVelocity = FMath::VInterpConstantTo(SailVelocity, Wish, DeltaSeconds, Accel);
 
@@ -261,6 +263,17 @@ float ABRBoat::TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent, A
 	}
 	const ABRGameMode* Rules = GetWorld()->GetAuthGameMode<ABRGameMode>();
 
+	// Spiky Wood: whoever hits you gets pricked (before the invincible cheat so it can be tested)
+	if (InvulnTimer <= 0.f && Hand.Contains(EBRCardType::SpikyWood))
+	{
+		ABREnemy* Attacker = Cast<ABREnemy>(DamageCauser);
+		if (!Attacker && DamageCauser) Attacker = Cast<ABREnemy>(DamageCauser->GetOwner()); // a gunboat's bullet
+		if (IsValid(Attacker) && !Attacker->IsAlly())
+		{
+			Attacker->TakeDamage(FBRCardLibrary::BuildShot(Hand, Stats).ThornsDamage, FDamageEvent(), nullptr, this);
+		}
+	}
+
 	// Oil Lamp: a hit at night lights it (checked before the invincible cheat so it can be tested)
 	if (Rules && InvulnTimer <= 0.f && Hand.Contains(EBRCardType::OilLamp) && Rules->GetNight() > 0.f && Rules->Round >= LampReadyRound)
 	{
@@ -280,7 +293,7 @@ float ABRBoat::TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent, A
 	if (Health <= 0.f && Hand.Contains(EBRCardType::Lifeboat))
 	{
 		Hand.RemoveSingle(EBRCardType::Lifeboat); // used up
-		Health = Stats.MaxHealth * 0.2f;
+		Health = GetMaxHealth() * 0.2f;
 		InvulnTimer = 2.f;
 #if ENABLE_DRAW_DEBUG
 		DrawDebugString(GetWorld(), GetActorLocation() + FVector(0, 0, 320), TEXT("LIFEBOAT!"), nullptr, FColor::Orange, 2.f, false, 2.f);
@@ -298,6 +311,7 @@ bool ABRBoat::AddCard(EBRCardType Card)
 {
 	if (Hand.Num() >= MaxCards) return false;
 	Hand.Add(Card);
+	SyncMaxHealth();
 	return true;
 }
 
@@ -315,6 +329,7 @@ bool ABRBoat::RemoveCard(int32 Index, EBRCardType& OutCard)
 	if (!Hand.IsValidIndex(Index)) return false;
 	OutCard = Hand[Index];
 	Hand.RemoveAt(Index);
+	SyncMaxHealth();
 	return true;
 }
 
@@ -333,7 +348,14 @@ void ABRBoat::ApplyUpgrade(EBRStatUpgrade Upgrade)
 
 	switch (Upgrade)
 	{
-	case EBRStatUpgrade::MaxHealth: Stats.MaxHealth += 25.f; Health = FMath::Min(Stats.MaxHealth, Health + 25.f); break;
+	case EBRStatUpgrade::MaxHealth:
+	{
+		const float Before = GetMaxHealth();
+		Stats.MaxHealth += 25.f;
+		LastMaxHealth = GetMaxHealth();
+		Health = FMath::Min(LastMaxHealth, Health + LastMaxHealth - Before);
+		break;
+	}
 	case EBRStatUpgrade::MoveSpeed: Stats.MoveSpeed *= 1.10f; break;
 	case EBRStatUpgrade::CoinBonus: Stats.CoinMultiplier += 0.25f; break;
 	case EBRStatUpgrade::FireRate:  Stats.FireRate *= 1.12f; break;
@@ -348,6 +370,53 @@ bool ABRBoat::AddChakra(EBRChakra Chakra)
 	if (Chakras.Num() >= MaxChakras) return false;
 	Chakras.Add(Chakra);
 	return true;
+}
+
+float ABRBoat::GetMaxHealth() const
+{
+	float Max = Stats.MaxHealth;
+	for (const EBRCardType Card : Hand)
+	{
+		if (Card == EBRCardType::YingYang)   Max *= 0.5f;
+		if (Card == EBRCardType::DivingSuit) Max *= 2.f;
+	}
+	return Max;
+}
+
+float ABRBoat::GetMoveSpeed() const
+{
+	float Speed = Stats.MoveSpeed;
+	for (const EBRCardType Card : Hand)
+	{
+		if (Card == EBRCardType::SpeedBoat)  Speed *= 1.25f;
+		if (Card == EBRCardType::DivingSuit) Speed *= 0.5f;
+	}
+	return Speed;
+}
+
+// Scaling health with the bar means buying and selling a card can't be used to heal
+void ABRBoat::SyncMaxHealth()
+{
+	const float Max = GetMaxHealth();
+	if (FMath::IsNearlyEqual(Max, LastMaxHealth)) return;
+	Health *= Max / FMath::Max(1.f, LastMaxHealth);
+	LastMaxHealth = Max;
+}
+
+void ABRBoat::OnEnemyKilled()
+{
+	if (Health <= 0.f) return;
+	float Heal = 0.f;
+	for (const EBRCardType Card : Hand)
+	{
+		if (Card == EBRCardType::Leech) Heal += GetMaxHealth() * 0.08f;
+	}
+	if (Heal <= 0.f) return;
+	Health = FMath::Min(GetMaxHealth(), Health + Heal);
+#if ENABLE_DRAW_DEBUG
+	DrawDebugString(GetWorld(), GetActorLocation() + FVector(0, 0, 260), FString::Printf(TEXT("+%d"), FMath::RoundToInt(Heal)),
+	                nullptr, FColor::Green, 0.8f, false, 1.6f);
+#endif
 }
 
 float ABRBoat::GetSightScale() const
@@ -401,7 +470,7 @@ void ABRBoat::UseChakra(int32 Index)
 void ABRBoat::ResetForRound()
 {
 	ShieldTimer = 0.f;
-	Health = FMath::Min(Stats.MaxHealth, Health + Stats.MaxHealth * 0.25f); // small heal between rounds
+	Health = FMath::Min(GetMaxHealth(), Health + GetMaxHealth() * 0.25f); // small heal between rounds
 	SailVelocity = FVector::ZeroVector; // position is kept: the voyage continues where it left off
 	FireCooldown = 0.2f;
 }

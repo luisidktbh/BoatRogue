@@ -73,6 +73,31 @@ const TArray<FBRCardDef>& FBRCardLibrary::All()
 		D.Color = FLinearColor(0.85f, 0.65f, 0.15f);
 		D.Lines = { TEXT("Hit at night: see 25%"), TEXT("further for 60 seconds."), TEXT("Then rests for 2 rounds.") };
 		Cards.Add(D);
+
+		D = FBRCardDef(); D.Type = EBRCardType::SpikyWood; D.Name = TEXT("Spiky Wood"); D.Cost = 12;
+		D.Color = FLinearColor(0.45f, 0.30f, 0.15f);
+		D.Lines = { TEXT("Thorns: whoever hits you"), TEXT("gets hurt. Damage cards"), TEXT("LEFT of me make the"), TEXT("thorns hit harder.") };
+		Cards.Add(D);
+
+		D = FBRCardDef(); D.Type = EBRCardType::YingYang; D.Name = TEXT("Ying-Yang"); D.Cost = 16;
+		D.Color = FLinearColor(0.20f, 0.20f, 0.22f);
+		D.Lines = { TEXT("x2 damage (thorns too),"), TEXT("but only half your"), TEXT("max health.") };
+		Cards.Add(D);
+
+		D = FBRCardDef(); D.Type = EBRCardType::Leech; D.Name = TEXT("Leech"); D.Cost = 14;
+		D.Color = FLinearColor(0.55f, 0.05f, 0.15f);
+		D.Lines = { TEXT("Sinking an enemy heals"), TEXT("8% of your max health.") };
+		Cards.Add(D);
+
+		D = FBRCardDef(); D.Type = EBRCardType::SpeedBoat; D.Name = TEXT("SpeedBoat"); D.Cost = 10;
+		D.Color = FLinearColor(0.10f, 0.60f, 0.55f);
+		D.Lines = { TEXT("+25% boat speed.") };
+		Cards.Add(D);
+
+		D = FBRCardDef(); D.Type = EBRCardType::DivingSuit; D.Name = TEXT("Diving Suit"); D.Cost = 14;
+		D.Color = FLinearColor(0.60f, 0.45f, 0.20f);
+		D.Lines = { TEXT("Double max health,"), TEXT("but 50% slower.") };
+		Cards.Add(D);
 	}
 	return Cards;
 }
@@ -190,12 +215,27 @@ FBRShotMods FBRCardLibrary::BuildShot(const TArray<EBRCardType>& Hand, const FBR
 	Mods.bCannon = (CannonIndex != INDEX_NONE);
 	Mods.bMultishot = !Mods.bFlame && Hand.Contains(EBRCardType::Multishot);
 
+	// Ying-Yang doubles all your damage. Spiky Wood's thorns grow with the damage cards to its left.
+	float YingDamage = 1.f;
+	for (const EBRCardType Card : Hand)
+	{
+		if (Card == EBRCardType::YingYang) YingDamage *= 2.f;
+	}
+	float LeftBoost = 1.f;
+	for (const EBRCardType Card : Hand)
+	{
+		if (Card == EBRCardType::SpikyWood) Mods.ThornsDamage += Stats.BaseDamage * 2.f * LeftBoost * YingDamage;
+		else if (Card == EBRCardType::Rock || Card == EBRCardType::Banana) LeftBoost *= 2.f;
+		else if (Card == EBRCardType::Cocktail) LeftBoost *= 1.5f;
+	}
+
 	// Walk the hand from left to right. A card's POSITION matters.
 	auto Build = [&](bool bBack, bool bRepeat, bool bBlast)
 	{
 		FBRPhaseEffects P;
 		P.Damage = Stats.BaseDamage;
-		P.BaseDamage = Stats.BaseDamage;
+		P.BaseDamage = Stats.BaseDamage * YingDamage;
+		P.Damage *= YingDamage;
 		if (Mods.bTornado && !bBlast) P.Damage *= 0.8f; // per hit, and it hits many times
 		if (Mods.bFlame) P.Damage *= 1.4f;   // per tick
 		if (Mods.bCannon || bBlast) P.Damage *= 1.5f;  // the blast

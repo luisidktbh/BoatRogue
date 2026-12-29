@@ -11,7 +11,7 @@
 #include "BRTypes.generated.h"
 
 UENUM(BlueprintType)
-enum class EBRCardType : uint8 { Boomerang, Explosive, ChainLightning, Rock, Banana, Tornado, Cocktail, DragonBreath, Cannon, Lifeboat, Multishot, OilLamp };
+enum class EBRCardType : uint8 { Boomerang, Explosive, ChainLightning, Rock, Banana, Tornado, Cocktail, DragonBreath, Cannon, Lifeboat, Multishot, OilLamp, SpikyWood, YingYang, Leech, SpeedBoat, DivingSuit };
 
 UENUM(BlueprintType)
 enum class EBRStatUpgrade : uint8 { MaxHealth, MoveSpeed, CoinBonus, FireRate, Armor, Range, BulletSpeed };
@@ -74,6 +74,7 @@ struct FBRShotMods
 	float FlameHalfAngle = 28.f;   // degrees; Multishot widens the flame
 	bool bMultishot = false;       // fires two extra shots (see BuildSideShot)
 	float SpreadDegrees = 0.f;     // Cocktail: shots wobble
+	float ThornsDamage = 0.f;      // Spiky Wood: what an attacker takes back
 	float FireRateMult = 1.f;
 	float Speed = 2200.f;
 	float Range = 1500.f;

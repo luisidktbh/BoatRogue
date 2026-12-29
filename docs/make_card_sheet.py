@@ -25,6 +25,11 @@ CARDS = [  # name, cost, effect, position rule, colour
     ("Lifeboat", 12, "If you get sunk you come back with 20% of your health", "NA", "E68019"),
     ("Miltishot", 18, "Fire 3 projectiles", "Cards to its right that affect projectiles will also be affected by multyshot. With Dragon's Breath: wider flame.", "5966D9"),
     ("Oil lamp", 12, "Increase night visibility by 25% after being hit at night, that lasts a full minute. has a cooldown of 2 rounds.", "NA", "D9A626"),
+    ("Spiky wood", 12, "Thorns: an enemy that hits you takes damage back", "Damage cards to its LEFT make the thorns hit harder", "73451F"),
+    ("Ying-Yang", 16, "2x damage, -50% max health", "Also doubles thorn damage", "333338"),
+    ("Leech", 14, "Sinking an enemy heals 8% of max health", "Thorn kills count too. Bigger heals with Diving Suit", "8C0D26"),
+    ("SpeedBoat", 10, "+25% boat speed", "Makes up some of the Diving Suit's slowness", "1A998C"),
+    ("Diving Suit", 14, "Double max health, but 50% slower", "Bigger Leech heals", "99732E"),
 ]
 UPGRADES = [  # name, first price, effect
     ("Hull Plating", 8, "+25 max health and heals 25"),
