@@ -117,13 +117,13 @@ void ABRBoat::Tick(float DeltaSeconds)
 
 	InvulnTimer = FMath::Max(0.f, InvulnTimer - DeltaSeconds);
 	ShieldTimer = FMath::Max(0.f, ShieldTimer - DeltaSeconds);
-	if (GM->Phase == EBRPhase::Playing) LampTimer = FMath::Max(0.f, LampTimer - DeltaSeconds);
 	FireCooldown -= DeltaSeconds;
 
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	ABRGameMode* GM = GetWorld()->GetAuthGameMode<ABRGameMode>();
 	if (!PC || !GM) return;
 	const bool bPlaying = (GM->Phase == EBRPhase::Playing);
+	if (bPlaying) LampTimer = FMath::Max(0.f, LampTimer - DeltaSeconds);
 	NightLight->SetIntensity(NightLightBrightness * GM->GetNight());
 	NightLight->SetLightFalloffExponent(1.5f); // stays bright further out than the default
 	NightLight->SetAttenuationRadius(GetNightLightReach());
