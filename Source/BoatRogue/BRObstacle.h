@@ -40,6 +40,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Custom Models") TObjectPtr<UStaticMesh> PalmModel;
 	UPROPERTY(EditAnywhere, Category = "Custom Models") float PalmHeight = 320.f; // in game units
 	UPROPERTY(EditAnywhere, Category = "Custom Models") TObjectPtr<UStaticMesh> WreckageModel;
+	// Floats next to the wrecked boat
+	UPROPERTY(EditAnywhere, Category = "Custom Models") TObjectPtr<UStaticMesh> PaddleModel;
 	// Add every trash model here; each piece of trash picks one at random.
 	UPROPERTY(EditAnywhere, Category = "Custom Models") TArray<TObjectPtr<UStaticMesh>> TrashModels;
 	UPROPERTY(EditAnywhere, Category = "Custom Models") TObjectPtr<UStaticMesh> MineModel;
@@ -69,6 +71,7 @@ private:
 	void Explode();
 	void BuildPile(int32 InSeed);
 	void BuildIsland(int32 InSeed);
+	void BuildWreck();
 	void AddMineLight(float TopZ);
 	void PulseMineLight(float Time);
 

@@ -44,6 +44,10 @@ ABRObstacle::ABRObstacle()
 	static ConstructorHelpers::FObjectFinderOptional<UStaticMesh> DefaultIsland(TEXT("/Game/Islands/SM_Island.SM_Island"));
 	static ConstructorHelpers::FObjectFinderOptional<UStaticMesh> DefaultPalm(TEXT("/Game/Islands/SM_Palm.SM_Palm"));
 	static ConstructorHelpers::FObjectFinderOptional<UStaticMesh> DefaultMine(TEXT("/Game/Mines/SB_SeaMine.SB_SeaMine"));
+	static ConstructorHelpers::FObjectFinderOptional<UStaticMesh> DefaultWreck(TEXT("/Game/Wrecks/BoatWreck.BoatWreck"));
+	static ConstructorHelpers::FObjectFinderOptional<UStaticMesh> DefaultPaddle(TEXT("/Game/Wrecks/Paddle.Paddle"));
+	WreckageModel = DefaultWreck.Get();
+	PaddleModel = DefaultPaddle.Get();
 	MineModel = DefaultMine.Get();
 	IslandModel = DefaultIsland.Get();
 	PalmModel = DefaultPalm.Get();
@@ -69,6 +73,12 @@ void ABRObstacle::Setup(EBRObstacleType InType, float InSize, int32 InSeed)
 	if (Type == EBRObstacleType::Island && IslandModel)
 	{
 		BuildIsland(InSeed);
+		return;
+	}
+
+	if (Type == EBRObstacleType::Wreckage && WreckageModel)
+	{
+		BuildWreck();
 		return;
 	}
 
@@ -274,6 +284,51 @@ void ABRObstacle::BuildIsland(int32 InSeed)
 		Palm->RegisterComponent();
 		PileMeshes.Add(Palm);
 	}
+}
+
+// Your wrecked boat, sitting low and tipped to one side, with the paddle floating next to it
+void ABRObstacle::BuildWreck()
+{
+	UStaticMesh* Hull = WreckageModel;
+	UStaticMesh* Paddle = PaddleModel;
+	// If the two assets have each other's names: the paddle is the one that stands taller than it is wide
+	if (Hull && Paddle)
+	{
+		const FVector H = Hull->GetBounds().BoxExtent;
+		const FVector P = Paddle->GetBounds().BoxExtent;
+		if (H.Z > FMath::Max(H.X, H.Y) && P.Z < FMath::Max(P.X, P.Y)) Swap(Hull, Paddle);
+	}
+
+	const FBoxSphereBounds B = Hull->GetBounds();
+	const bool bLongOnY = B.BoxExtent.Y > B.BoxExtent.X;
+	const float HalfLength = FMath::Max(1.f, float(bLongOnY ? B.BoxExtent.Y : B.BoxExtent.X));
+	const float HalfWidth = float(bLongOnY ? B.BoxExtent.X : B.BoxExtent.Y);
+	const float Fit = Size * 1.1f / HalfLength * CustomModelScale;
+
+	// Turn it to lie along X, roll it a bit, and keep its middle over the middle of the wreck
+	const FQuat HullRot = FRotator(0.f, 0.f, 12.f).Quaternion() * FRotator(0.f, bLongOnY ? 90.f : 0.f, 0.f).Quaternion();
+	const float Draft = float(B.BoxExtent.Z) * Fit * 0.6f; // middle of the hull, a little above the water
+	BodyMesh->SetStaticMesh(Hull);
+	BodyMesh->SetRelativeScale3D(FVector(Fit));
+	BodyMesh->SetRelativeRotation(HullRot);
+	BodyMesh->SetRelativeLocation(FVector(0.f, 0.f, Draft) - HullRot.RotateVector(B.Origin * Fit));
+
+	if (!Paddle)
+	{
+		DetailMesh->SetVisibility(false);
+		return;
+	}
+
+	// Lay the paddle flat on the water, whichever way it was standing when exported
+	const FBoxSphereBounds PB = Paddle->GetBounds();
+	FQuat Flat = FQuat::Identity;
+	if (PB.BoxExtent.Z > FMath::Max(PB.BoxExtent.X, PB.BoxExtent.Y)) Flat = FRotator(90.f, 0.f, 0.f).Quaternion();
+	const FQuat PaddleRot = FRotator(0.f, 25.f, 0.f).Quaternion() * Flat;
+	const FVector Spot(0.f, HalfWidth * Fit + 35.f, 4.f);
+	DetailMesh->SetStaticMesh(Paddle);
+	DetailMesh->SetRelativeScale3D(FVector(Fit));
+	DetailMesh->SetRelativeRotation(PaddleRot);
+	DetailMesh->SetRelativeLocation(Spot - PaddleRot.RotateVector(PB.Origin * Fit));
 }
 
 // Builds one pile of trash out of several pieces. Pieces settle in a natural heap: some float
