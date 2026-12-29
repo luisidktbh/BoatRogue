@@ -199,6 +199,7 @@ void ABRHUD::DrawEverything(ABRGameMode* GM, ABRBoat* Boat, float W, float H)
 		DrawHeldCard(Boat, S);
 	}
 	if (bCheatMenu) DrawCheatMenu(GM, Boat, S, W, H); // on top of everything
+	DrawReticle(GM, Boat, S);
 }
 
 // ---------------------------------------------------------------- night
@@ -952,6 +953,34 @@ void ABRHUD::DoCheat(ABRGameMode* GM, EBRHudAction Action, int32 Index)
 	case EBRHudAction::CheatClose:      ToggleCheatMenu(); break;
 	default: break;
 	}
+}
+
+// ---------------------------------------------------------------- reticle
+
+// While playing, your own picture replaces the Windows crosshair. Menus keep the normal cursor.
+void ABRHUD::DrawReticle(ABRGameMode* GM, ABRBoat* Boat, float S)
+{
+	if (!bReticleLoaded)
+	{
+		bReticleLoaded = true;
+		for (const TCHAR* Path : { TEXT("/Game/Icon/Reticle.Reticle"), TEXT("/Game/Icons/Reticle.Reticle"),
+		                           TEXT("/Game/Icon/Upgrades/Reticle.Reticle") })
+		{
+			Reticle = LoadObject<UTexture2D>(nullptr, Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+			if (Reticle) break;
+		}
+	}
+	if (!PlayerOwner) return;
+
+	const bool bShow = Reticle && GM->Phase == EBRPhase::Playing && !bCheatMenu && MouseX >= 0.f;
+	const EMouseCursor::Type Cursor = bShow ? EMouseCursor::None : EMouseCursor::Crosshairs;
+	PlayerOwner->DefaultMouseCursor = Cursor;
+	PlayerOwner->CurrentMouseCursor = Cursor;
+	if (!bShow) return;
+
+	const float Size = Boat->ReticleSize * S;
+	DrawTexture(Reticle, MouseX - Size * 0.5f, MouseY - Size * 0.5f, Size, Size, 0.f, 0.f, 1.f, 1.f,
+	            FLinearColor::White, BLEND_Translucent);
 }
 
 // ---------------------------------------------------------------- clicks and dragging

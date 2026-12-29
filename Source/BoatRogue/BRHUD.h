@@ -66,6 +66,9 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UFont> PixelFont;
 	float PixelFontFix = 1.f; // makes it the same height as the old font
 	bool bFontLoaded = false;
+	void DrawReticle(ABRGameMode* GM, ABRBoat* Boat, float S);
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> Reticle;
+	bool bReticleLoaded = false;
 	void DrawCheatMenu(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H);
 	void DoCheat(ABRGameMode* GM, EBRHudAction Action, int32 Index);
 	bool bCheatMenu = false;
