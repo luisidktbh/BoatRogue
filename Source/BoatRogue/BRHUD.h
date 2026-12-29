@@ -17,7 +17,7 @@ class UTextureRenderTarget2D;
 enum class EBRHudAction : uint8
 {
 	Buy, Reroll, NextRound, Restart,
-	CheatInvincible, CheatMoney, CheatSkip, CheatCard, CheatChakra, CheatUpgrade, CheatClearCards, CheatClose
+	CheatInvincible, CheatMoney, CheatSkip, CheatCard, CheatChakra, CheatUpgrade, CheatClearCards, CheatClose, CheatNight
 };
 
 struct FBRHudButton

@@ -906,10 +906,11 @@ void ABRHUD::DrawCheatMenu(ABRGameMode* GM, ABRBoat* Boat, float S, float W, flo
 	Y += 2.f * 58.f * S + 14.f * S;
 
 	Button(Left, Y, ThirdW, TEXT("Remove all cards"), Off, EBRHudAction::CheatClearCards, 0);
+	Button(Left + ThirdW + Gap, Y, ThirdW, TEXT("Start nightfall"), Plain, EBRHudAction::CheatNight, 0);
 	Button(Left + 2.f * (ThirdW + Gap), Y, ThirdW, TEXT("Close"), Plain, EBRHudAction::CheatClose, 0);
 	if (!CheatMessage.IsEmpty())
 	{
-		TxtCentered(CheatMessage, W * 0.5f, Y + 14.f * S, FLinearColor(1.f, 1.f, 0.6f), 1.0f * S);
+		TxtCentered(CheatMessage, W * 0.5f, Y + 56.f * S, FLinearColor(1.f, 1.f, 0.6f), 1.0f * S);
 	}
 }
 
@@ -935,6 +936,11 @@ void ABRHUD::DoCheat(ABRGameMode* GM, EBRHudAction Action, int32 Index)
 	case EBRHudAction::CheatUpgrade:
 		Boat->ApplyUpgrade(static_cast<EBRStatUpgrade>(Index));
 		CheatMessage = TEXT("Upgrade applied");
+		break;
+	case EBRHudAction::CheatNight:
+		GM->CycleTime = GM->DaySeconds; // the start of dusk
+		GM->bNightSight = false;
+		CheatMessage = TEXT("Night starts when you close the menu");
 		break;
 	case EBRHudAction::CheatClearCards: Boat->Hand.Reset(); CardPos.Reset(); break;
 	case EBRHudAction::CheatClose:      ToggleCheatMenu(); break;
