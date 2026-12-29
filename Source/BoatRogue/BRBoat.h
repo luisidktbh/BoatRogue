@@ -87,6 +87,7 @@ public:
 	float LampTimer = 0.f;      // Oil Lamp: seconds of extra sight left
 	int32 LampReadyRound = 0;   // Oil Lamp: first round it can light again
 	float GetSightScale() const; // 1 = normal night visibility
+	float GetNightLightReach() const; // how far the boat's light must go to fill the circle on screen
 
 	// Experimental HUD pixelation: colors wash out above 1, so leave it at 1 (off).
 	UPROPERTY(EditAnywhere, Category = "Pixel Look", meta = (ClampMin = "1", ClampMax = "8")) float UIPixelSize = 1.f;

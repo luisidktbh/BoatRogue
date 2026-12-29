@@ -125,7 +125,8 @@ void ABRBoat::Tick(float DeltaSeconds)
 	if (!PC || !GM) return;
 	const bool bPlaying = (GM->Phase == EBRPhase::Playing);
 	NightLight->SetIntensity(NightLightBrightness * GM->GetNight());
-	NightLight->SetAttenuationRadius(1000.f * GetSightScale());
+	NightLight->SetLightFalloffExponent(1.5f); // stays bright further out than the default
+	NightLight->SetAttenuationRadius(GetNightLightReach());
 
 	// ---- Upgrade wobble: stretch up, squash, settle ----
 	float Stretch = 0.f;
@@ -352,6 +353,33 @@ bool ABRBoat::AddChakra(EBRChakra Chakra)
 float ABRBoat::GetSightScale() const
 {
 	return (LampTimer > 0.f && Hand.Contains(EBRCardType::OilLamp)) ? 1.25f : 1.f;
+}
+
+// The night circle is measured on the screen and the light in the world, so turn the
+// circle's edge into a distance on the water. The light goes a bit past it.
+float ABRBoat::GetNightLightReach() const
+{
+	float Reach = 1000.f * GetSightScale(); // used if the screen can't be measured yet
+
+	const APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!PC) return Reach;
+	int32 ViewW = 0, ViewH = 0;
+	PC->GetViewportSize(ViewW, ViewH);
+	FVector2D Me;
+	if (ViewH <= 0 || !PC->ProjectWorldLocationToScreen(GetActorLocation(), Me)) return Reach;
+
+	const float Radius = NightCircleSize * GetSightScale() * ViewH;
+	const FVector2D Edges[4] = { FVector2D(Radius, 0.f), FVector2D(-Radius, 0.f), FVector2D(0.f, Radius), FVector2D(0.f, -Radius) };
+	double Furthest = 0.0;
+	for (const FVector2D& Edge : Edges)
+	{
+		FVector From, Dir;
+		if (!PC->DeprojectScreenPositionToWorld(Me.X + Edge.X, Me.Y + Edge.Y, From, Dir) || Dir.Z >= -0.01) continue;
+		const FVector OnWater = From + Dir * ((GetActorLocation().Z - From.Z) / Dir.Z);
+		Furthest = FMath::Max(Furthest, FVector::Dist2D(OnWater, GetActorLocation()));
+	}
+	if (Furthest > 0.0) Reach = static_cast<float>(Furthest) * 1.25f;
+	return Reach;
 }
 
 void ABRBoat::UseChakra(int32 Index)
