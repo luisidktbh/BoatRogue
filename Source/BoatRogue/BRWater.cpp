@@ -32,7 +32,12 @@ void ABRWater::BeginPlay()
 	Fill(FVector2D::ZeroVector, 0.f);
 	Mesh->CreateMeshSection(0, Verts, Tris, Normals, UVs, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
 
-	if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")))
+	// Your own water material, if you have made one. Otherwise the flat blue placeholder.
+	if (UMaterialInterface* Own = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Water/M_Water.M_Water"), nullptr, LOAD_NoWarn | LOAD_Quiet))
+	{
+		Mesh->SetMaterial(0, Own);
+	}
+	else if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")))
 	{
 		UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(Base, this);
 		M->SetVectorParameterValue(TEXT("Color"), Color);
