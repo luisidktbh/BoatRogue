@@ -16,6 +16,7 @@
 #include "Engine/DirectionalLight.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Engine/SkyLight.h"
+#include "HAL/IConsoleManager.h"
 #include "Components/SkyLightComponent.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
@@ -106,6 +107,23 @@ void ABRGameMode::FindLights()
 	{
 		if (SunLight->Mobility == EComponentMobility::Static) SunLight->SetMobility(EComponentMobility::Movable);
 		DaySunIntensity = SunLight->Intensity;
+	}
+
+	if (bSharpShadows)
+	{
+		if (UDirectionalLightComponent* Sun = Cast<UDirectionalLightComponent>(SunLight))
+		{
+			Sun->SetMobility(EComponentMobility::Movable);
+			Sun->SetLightSourceAngle(0.f);                     // a tiny sun casts hard edges
+			Sun->SetDynamicShadowDistanceMovableLight(8000.f); // shorter distance = more detail
+		}
+		auto Set = [](const TCHAR* Name, float Value)
+		{
+			if (IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(Name)) Var->Set(Value, ECVF_SetByCode);
+		};
+		Set(TEXT("r.Shadow.Virtual.SMRT.RayCountDirectional"), 0.f);   // no soft edge (virtual shadow maps)
+		Set(TEXT("r.Shadow.Virtual.ResolutionLodBiasDirectional"), -1.f); // twice the detail
+		Set(TEXT("r.Shadow.MaxCSMResolution"), 4096.f);                // detail for the older shadow method
 	}
 	if (SkyLight)
 	{

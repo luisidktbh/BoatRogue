@@ -48,6 +48,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Night", meta = (ClampMin = "1")) float DaySeconds = 40.f;
 	UPROPERTY(EditAnywhere, Category = "Night", meta = (ClampMin = "0.1")) float TwilightSeconds = 6.f; // fading in or out
 	UPROPERTY(EditAnywhere, Category = "Night", meta = (ClampMin = "1")) float NightSeconds = 30.f;
+	// Crisp shadow edges from the sun. Untick to use the level's own shadow settings.
+	UPROPERTY(EditAnywhere, Category = "Look") bool bSharpShadows = true;
+
 	// The lighting fades from day to night. A second Sky Light tagged "NightSky" sets the night
 	// sky (its color and intensity). Without one, the two Night Sky values below are used.
 	UPROPERTY(EditAnywhere, Category = "Night", meta = (ClampMin = "0")) float NightSunAmount = 0.15f; // sun brightness at night, 1 = same as day

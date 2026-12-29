@@ -21,7 +21,7 @@ void ABRWater::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// Every triangle gets its own 3 corners, which gives the faceted low-poly look
+	// Every triangle gets its own 3 corners (shading is smoothed in Fill)
 	const int32 NumVerts = Cells * Cells * 6;
 	Verts.SetNum(NumVerts);
 	Normals.SetNum(NumVerts);
@@ -56,12 +56,15 @@ void ABRWater::Fill(const FVector2D& Center, float Time)
 				const double WY = Center.Y - Half + (Y + Corner[K][1]) * CellSize;
 				Verts[V + K] = FVector(WX, WY, WaterZ + BR::SmoothWave(WX, WY, Time));
 			}
-			for (int32 T = 0; T < 6; T += 3)
+			// Smooth shading: each corner takes the slope of the wave there, so neighbouring
+			// triangles blend together instead of showing their edges
+			for (int32 K = 0; K < 6; ++K)
 			{
-				const FVector N = FVector::CrossProduct(Verts[V + T + 1] - Verts[V + T + 2], Verts[V + T] - Verts[V + T + 2]).GetSafeNormal();
-				Normals[V + T] = N;
-				Normals[V + T + 1] = N;
-				Normals[V + T + 2] = N;
+				const double WX = Verts[V + K].X;
+				const double WY = Verts[V + K].Y;
+				const float Dx = (BR::SmoothWave(WX + CellSize, WY, Time) - BR::SmoothWave(WX - CellSize, WY, Time)) / (2.f * CellSize);
+				const float Dy = (BR::SmoothWave(WX, WY + CellSize, Time) - BR::SmoothWave(WX, WY - CellSize, Time)) / (2.f * CellSize);
+				Normals[V + K] = FVector(-Dx, -Dy, 1.f).GetSafeNormal();
 			}
 			V += 6;
 		}
