@@ -981,8 +981,10 @@ void ABRHUD::DrawReticle(ABRGameMode* GM, ABRBoat* Boat, float S)
 	if (!bShow) return;
 
 	const float Size = Boat->ReticleSize * S;
+	const bool bShooting = Boat->Health > 0.f && !IsUsingCards() && PlayerOwner->IsInputKeyDown(EKeys::LeftMouseButton);
+	if (bShooting) ReticleAngle = FMath::Fmod(ReticleAngle + Boat->ReticleSpinSpeed * GetWorld()->GetDeltaSeconds(), 360.f);
 	DrawTexture(Reticle, MouseX - Size * 0.5f, MouseY - Size * 0.5f, Size, Size, 0.f, 0.f, 1.f, 1.f,
-	            FLinearColor::White, BLEND_Translucent);
+	            FLinearColor::White, BLEND_Translucent, 1.f, false, ReticleAngle, FVector2D(0.5f, 0.5f)); // turns around its middle
 }
 
 // ---------------------------------------------------------------- clicks and dragging

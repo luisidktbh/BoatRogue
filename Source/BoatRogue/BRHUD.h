@@ -67,6 +67,7 @@ private:
 	float PixelFontFix = 1.f; // makes it the same height as the old font
 	bool bFontLoaded = false;
 	void DrawReticle(ABRGameMode* GM, ABRBoat* Boat, float S);
+	float ReticleAngle = 0.f; // degrees
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> Reticle;
 	bool bReticleLoaded = false;
 	void DrawCheatMenu(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H);

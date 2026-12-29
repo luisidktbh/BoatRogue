@@ -104,6 +104,9 @@ public:
 	// Size of your aiming picture (Content/Icon/Reticle) on a 1080p screen
 	UPROPERTY(EditAnywhere, Category = "Pixel Look", meta = (ClampMin = "8", ClampMax = "256")) float ReticleSize = 64.f;
 
+	// How fast the reticle turns while you shoot, in degrees per second. 0 = no spin, negative = the other way
+	UPROPERTY(EditAnywhere, Category = "Pixel Look") float ReticleSpinSpeed = 90.f;
+
 	// How far you can see around the boat at night
 	UPROPERTY(EditAnywhere, Category = "Night") float NightCircleSize = 0.36f; // circle radius, as a part of the screen height
 	UPROPERTY(EditAnywhere, Category = "Night", meta = (ClampMin = "2")) float NightPixelSize = 6.f; // match PixelSize in M_PixeLate
