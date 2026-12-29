@@ -963,7 +963,7 @@ void ABRHUD::DrawReticle(ABRGameMode* GM, ABRBoat* Boat, float S)
 	if (!bReticleLoaded)
 	{
 		bReticleLoaded = true;
-		for (const TCHAR* Path : { TEXT("/Game/Icon/Reticle.Reticle"), TEXT("/Game/Icons/Reticle.Reticle"),
+		for (const TCHAR* Path : { TEXT("/Game/Icons/UI/ReticleIcon.ReticleIcon"), TEXT("/Game/Icon/Reticle.Reticle"), TEXT("/Game/Icons/Reticle.Reticle"),
 		                           TEXT("/Game/Icon/Upgrades/Reticle.Reticle") })
 		{
 			Reticle = LoadObject<UTexture2D>(nullptr, Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
