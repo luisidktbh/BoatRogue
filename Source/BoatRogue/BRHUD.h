@@ -89,6 +89,7 @@ private:
 	TArray<int32> HandOrder(ABRBoat* Boat, bool bShop) const;
 	// The hand hides at the bottom of the screen and slides up on hover
 	void UpdateHandRaise(float RaisedY, float PeekY, float Total, float S);
+	TArray<FString> WrapText(const FString& Text, float MaxWidth, float Scale); // breaks text so it fits a narrow card
 	void DrawDrawer(float Total, float S); // the drawer art behind the hand
 	FBox2D DrawerRect(float TopOfCards, float Total, float S) const;
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> Drawer; // /Game/Icons/UI/CardDrawer

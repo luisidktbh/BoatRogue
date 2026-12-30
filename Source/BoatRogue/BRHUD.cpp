@@ -64,6 +64,26 @@ void ABRHUD::TxtCentered(const FString& Text, float CenterX, float Y, const FLin
 	Txt(Text, CenterX - TW * 0.5f, Y, Color, Scale);
 }
 
+TArray<FString> ABRHUD::WrapText(const FString& Text, float MaxWidth, float Scale)
+{
+	float Sized = Scale;
+	UFont* Font = TextFont(Sized);
+	TArray<FString> Words, Lines;
+	Text.ParseIntoArray(Words, TEXT(" "));
+	for (const FString& Word : Words)
+	{
+		if (Lines.Num() > 0)
+		{
+			const FString Longer = Lines.Last() + TEXT(" ") + Word;
+			float TW = 0.f, TH = 0.f;
+			GetTextSize(Longer, TW, TH, Font, Sized);
+			if (TW <= MaxWidth) { Lines.Last() = Longer; continue; }
+		}
+		Lines.Add(Word);
+	}
+	return Lines;
+}
+
 void ABRHUD::Panel(float X, float Y, float W, float H, const FLinearColor& Fill, const FLinearColor& Border, float Thickness)
 {
 	DrawRect(Border, X - Thickness, Y - Thickness, W + 2.f * Thickness, H + 2.f * Thickness);
@@ -87,14 +107,37 @@ void ABRHUD::DrawCardFace(float X, float Y, float W, float H, const FBRCardDef& 
 {
 	const FLinearColor Border = bSelected ? FLinearColor(1.f, 0.9f, 0.2f) : (bHover ? FLinearColor::White : FLinearColor::Black);
 	Panel(X, Y, W, H, FLinearColor(0.10f, 0.10f, 0.16f), Border, (bSelected ? 6.f : 3.f) * S);
-	DrawRect(Def.Color, X, Y, W, 46.f * S);
-	Txt(Def.Name, X + 10.f * S, Y + 10.f * S, FLinearColor::White, 1.3f * S);
-
-	float LineY = Y + 60.f * S;
-	for (const FString& Line : Def.Lines)
+	// Name on a coloured band (two lines if it is long)
+	const TArray<FString> NameLines = WrapText(Def.Name, W - 16.f * S, 1.2f * S);
+	const float Band = FMath::Max(46.f * S, (NameLines.Num() * 22.f + 16.f) * S);
+	DrawRect(Def.Color, X, Y, W, Band);
+	for (int32 i = 0; i < NameLines.Num(); ++i)
 	{
-		Txt(Line, X + 10.f * S, LineY, FLinearColor(0.9f, 0.9f, 0.9f), 0.95f * S);
-		LineY += 22.f * S;
+		TxtCentered(NameLines[i], X + W * 0.5f, Y + (10.f + i * 22.f) * S, FLinearColor::White, 1.2f * S);
+	}
+
+	// Description: re-wrapped to the card's width, and made smaller until it fits
+	TArray<FString> Parts;
+	const bool bHeading = Def.Lines.Num() > 0 && (Def.Lines[0].StartsWith(TEXT("UPGRADE")) || Def.Lines[0].StartsWith(TEXT("SINGLE USE")));
+	for (int32 i = 0; i < Def.Lines.Num(); ++i)
+	{
+		if (i == 0 || (i == 1 && bHeading)) Parts.Add(Def.Lines[i]); // "UPGRADE" / "SINGLE USE" keeps its own line
+		else Parts.Last() += TEXT(" ") + Def.Lines[i];
+	}
+	const float Room = H - Band - 14.f * S - (Footer.IsEmpty() ? 8.f : 38.f) * S;
+	TArray<FString> Body;
+	float Size = 0.95f;
+	for (;; Size -= 0.05f)
+	{
+		Body.Reset();
+		for (const FString& Part : Parts) Body.Append(WrapText(Part, W - 16.f * S, Size * S));
+		if (Body.Num() * Size * 23.f * S <= Room || Size <= 0.6f) break;
+	}
+	float LineY = Y + Band + 10.f * S;
+	for (const FString& Line : Body)
+	{
+		Txt(Line, X + 8.f * S, LineY, FLinearColor(0.9f, 0.9f, 0.9f), Size * S);
+		LineY += Size * 23.f * S;
 	}
 	if (!Footer.IsEmpty()) Txt(Footer, X + 10.f * S, Y + H - 34.f * S, FooterColor, 1.2f * S);
 
@@ -398,11 +441,11 @@ void ABRHUD::DrawPlayingHud(ABRGameMode* GM, ABRBoat* Boat, float S, float W, fl
 	// Card hand (read left -> right: that is the order your shot is built in). Drag to reorder.
 	if (GM->Phase == EBRPhase::Playing)
 	{
-		const float CW = 150.f * S, CH = 84.f * S, Gap = 12.f * S;
+		const float CW = 96.f * S, CH = 128.f * S, Gap = 12.f * S; // tall, like Balatro jokers
 		const float Total = ABRBoat::MaxCards * CW + (ABRBoat::MaxCards - 1) * Gap;
 		HandX = (W - Total) * 0.5f;
 		CardW = CW; CardH = CH; CardGap = Gap;
-		UpdateHandRaise(H - CH - 16.f * S, H - 34.f * S, Total, S); // tucked away until you hover it
+		UpdateHandRaise(H - CH - 16.f * S, H - 46.f * S, Total, S); // tucked away until you hover it
 		SellY = HandY + CH; SellH = 60.f * S; // no selling mid-round; this is just the drop margin
 		DrawDrawer(Total, S);
 		TxtCentered(TEXT("YOUR CARDS (drag to reorder)"), W * 0.5f, HandY - 26.f * S, FLinearColor(1.f, 1.f, 1.f, 0.8f), 1.0f * S);
@@ -424,7 +467,7 @@ void ABRHUD::DrawShop(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H)
 	const float X0 = (W - 990.f * S) * 0.5f;
 	const float TopY = Mid + 105.f * S, TopH = 250.f * S;
 	const float BotY = Mid + 365.f * S, BotH = 265.f * S;
-	const float OW = 230.f * S, OH = 230.f * S, OGap = 16.f * S;
+	const float OW = 172.f * S, OH = 230.f * S, OGap = 16.f * S;
 	const FLinearColor Box(0.08f, 0.09f, 0.12f, 0.95f), Edge(1.f, 1.f, 1.f, 0.25f);
 
 	// ---- Buttons (top left) ----
@@ -450,13 +493,16 @@ void ABRHUD::DrawShop(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H)
 
 	// ---- Offers: cards on top, chakra bottom left, upgrades bottom right ----
 	int32 NumCards = 0, NumChakras = 0, NumUpgrades = 0;
+	int32 AllCards = 0, AllChakras = 0, AllUpgrades = 0;
+	for (const FBRShopOffer& O : GM->Offers) ++(O.bIsCard ? AllCards : O.bIsChakra ? AllChakras : AllUpgrades);
+	auto Start = [&](float BoxX, float BoxW, int32 Count) { return BoxX + (BoxW - Count * OW - (Count - 1) * OGap) * 0.5f; };
 	for (int32 i = 0; i < GM->Offers.Num(); ++i)
 	{
 		const FBRShopOffer& O = GM->Offers[i];
 		float X, Y;
-		if (O.bIsCard)        { X = CardsX + 19.f * S + NumCards++ * (OW + OGap); Y = TopY + 10.f * S; }
-		else if (O.bIsChakra) { X = X0 + 85.f * S + NumChakras++ * (OW + OGap);   Y = BotY + 28.f * S; }
-		else                  { X = UpX + 52.f * S + NumUpgrades++ * (OW + OGap); Y = BotY + 28.f * S; }
+		if (O.bIsCard)        { X = Start(CardsX, 760.f * S, AllCards) + NumCards++ * (OW + OGap); Y = TopY + 10.f * S; }
+		else if (O.bIsChakra) { X = Start(X0, ChakraW, AllChakras) + NumChakras++ * (OW + OGap);   Y = BotY + 28.f * S; }
+		else                  { X = Start(UpX, 580.f * S, AllUpgrades) + NumUpgrades++ * (OW + OGap); Y = BotY + 28.f * S; }
 
 		const bool bHover = Hover(X, Y, OW, OH) && !O.bSold;
 		const bool bAfford = GM->bCheatMoney || GM->Coins >= O.Cost;
@@ -472,7 +518,7 @@ void ABRHUD::DrawShop(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H)
 	}
 
 	// ---- Hand (drag to reorder, drag onto the bar to sell) ----
-	const float CW = 230.f * S, CH = 210.f * S, CGap = 16.f * S;
+	const float CW = 158.f * S, CH = 210.f * S, CGap = 16.f * S;
 	const float CTotal = ABRBoat::MaxCards * CW + (ABRBoat::MaxCards - 1) * CGap;
 	const float CX0 = (W - CTotal) * 0.5f;
 	const float SH = 52.f * S;
@@ -530,7 +576,11 @@ void ABRHUD::DrawHandCard(float X, float Y, EBRCardType Card, int32 Slot, float 
 	{
 		const FLinearColor Border = bHeld ? FLinearColor(1.f, 0.9f, 0.2f) : (bHover ? FLinearColor::White : FLinearColor::Black);
 		Panel(X, Y, W, H, D.Color * 0.6f, Border, 3.f * S);
-		Txt(D.Name, X + 8.f * S, Y + 10.f * S, FLinearColor::White, 1.1f * S * Lift);
+		const TArray<FString> NameLines = WrapText(D.Name, W - 8.f * S, 1.f * S * Lift);
+		for (int32 i = 0; i < NameLines.Num(); ++i)
+		{
+			TxtCentered(NameLines[i], X + W * 0.5f, Y + (8.f + i * 20.f) * S, FLinearColor::White, 1.f * S * Lift);
+		}
 		if (!Footer.IsEmpty()) Txt(Footer, X + 8.f * S, Y + H - 28.f * S, FLinearColor(1.f, 1.f, 1.f, 0.7f), 0.9f * S);
 	}
 }
@@ -643,7 +693,7 @@ void ABRHUD::DrawHeldCard(ABRBoat* Boat, float S)
 
 	const FVector2D P = HeldPos - FVector2D(CardW, CardH) * 0.04f;
 	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), P.X + 14.f * S, P.Y + 18.f * S, CardW * 1.08f, CardH * 1.08f); // shadow
-	const bool bShop = CardH > 120.f * S;
+	const bool bShop = CardH > 150.f * S;
 	DrawHandCard(P.X, P.Y, Boat->Hand[DragIndex], -1, S, bShop, false, true);
 
 	Canvas->Canvas->PopTransform();
