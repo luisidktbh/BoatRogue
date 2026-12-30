@@ -89,6 +89,10 @@ private:
 	TArray<int32> HandOrder(ABRBoat* Boat, bool bShop) const;
 	// The hand hides at the bottom of the screen and slides up on hover
 	void UpdateHandRaise(float RaisedY, float PeekY, float Total, float S);
+	void DrawDrawer(float Total, float S); // the drawer art behind the hand
+	FBox2D DrawerRect(float TopOfCards, float Total, float S) const;
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> Drawer; // /Game/Icons/UI/CardDrawer
+	bool bDrawerLoaded = false;
 	bool bHandUp = false;
 	float HandRaise = 0.f; // 0 = tucked away, 1 = fully up
 	// The held card is drawn last, tilting and swinging with the mouse

@@ -404,6 +404,7 @@ void ABRHUD::DrawPlayingHud(ABRGameMode* GM, ABRBoat* Boat, float S, float W, fl
 		CardW = CW; CardH = CH; CardGap = Gap;
 		UpdateHandRaise(H - CH - 16.f * S, H - 34.f * S, Total, S); // tucked away until you hover it
 		SellY = HandY + CH; SellH = 60.f * S; // no selling mid-round; this is just the drop margin
+		DrawDrawer(Total, S);
 		TxtCentered(TEXT("YOUR CARDS (drag to reorder)"), W * 0.5f, HandY - 26.f * S, FLinearColor(1.f, 1.f, 1.f, 0.8f), 1.0f * S);
 		DrawHand(GM, Boat, S);
 	}
@@ -479,7 +480,8 @@ void ABRHUD::DrawShop(ABRGameMode* GM, ABRBoat* Boat, float S, float W, float H)
 	UpdateHandRaise(H - CH - SH - 24.f * S, H - 46.f * S, CTotal, S);
 	const float SY = HandY + CH + 12.f * S;
 	SellY = SY;
-	if (HandRaise > 0.01f) // backing panel so the shop underneath doesn't show through
+	DrawDrawer(CTotal, S);
+	if (!Drawer && HandRaise > 0.01f) // backing panel so the shop underneath doesn't show through
 	{
 		Panel(CX0 - 16.f * S, HandY - 40.f * S, CTotal + 32.f * S, H - HandY + 40.f * S,
 		      FLinearColor(0.03f, 0.04f, 0.07f, 0.97f), FLinearColor(1.f, 1.f, 1.f, 0.25f), 2.f * S);
@@ -544,11 +546,42 @@ TArray<int32> ABRHUD::HandOrder(ABRBoat* Boat, bool bShop) const
 	return Order;
 }
 
+// Where the drawer art goes: a bit wider than the hand, keeping its own shape (the extra height runs off the screen).
+// The top 1/7 of the picture is the handle; the wooden body starts just above the title over the cards.
+FBox2D ABRHUD::DrawerRect(float TopOfCards, float Total, float S) const
+{
+	const float W = Total + 60.f * S;
+	const float H = W * Drawer->GetSizeY() / FMath::Max(1, Drawer->GetSizeX());
+	const float X = HandX + Total * 0.5f - W * 0.5f;
+	const float Y = TopOfCards - 40.f * S - H / 7.f;
+	return FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H));
+}
+
+void ABRHUD::DrawDrawer(float Total, float S)
+{
+	if (!bDrawerLoaded)
+	{
+		bDrawerLoaded = true;
+		Drawer = LoadObject<UTexture2D>(nullptr, TEXT("/Game/Icons/UI/CardDrawer.CardDrawer"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+	if (!Drawer) return;
+	const FBox2D Box = DrawerRect(HandY, Total, S);
+	DrawTexture(Drawer, Box.Min.X, Box.Min.Y, Box.GetSize().X, Box.GetSize().Y, 0.f, 0.f, 1.f, 1.f,
+	            FLinearColor::White, BLEND_Translucent);
+}
+
 // Slides the hand up when the mouse is over it (and not already holding the left button), down otherwise
 void ABRHUD::UpdateHandRaise(float RaisedY, float PeekY, float Total, float S)
 {
 	const float Top = bHandUp ? RaisedY - 40.f * S : PeekY;
-	const bool bOver = MouseX >= HandX - 20.f * S && MouseX <= HandX + Total + 20.f * S && MouseY >= Top;
+	bool bOver = MouseX >= HandX - 20.f * S && MouseX <= HandX + Total + 20.f * S && MouseY >= Top;
+	if (Drawer) // the handle sticking out of the top opens it too
+	{
+		const FBox2D Box = DrawerRect(HandY, Total, S);
+		const float HandleHalf = Box.GetSize().X * 0.1f;
+		bOver |= FMath::Abs(MouseX - Box.GetCenter().X) <= HandleHalf && MouseY >= Box.Min.Y
+		         && MouseY <= Box.Min.Y + Box.GetSize().Y / 7.f;
+	}
 	const bool bHolding = PlayerOwner && PlayerOwner->IsInputKeyDown(EKeys::LeftMouseButton);
 
 	if (DragIndex >= 0)  bHandUp = true;
