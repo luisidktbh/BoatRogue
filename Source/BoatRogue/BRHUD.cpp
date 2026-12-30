@@ -649,6 +649,9 @@ TArray<int32> ABRHUD::DrawHand(ABRGameMode* GM, ABRBoat* Boat, float S)
 	if (DragIndex >= N) DragIndex = -1;
 
 	auto SlotPos = [this](int32 SlotIdx) { return FVector2D(HandX + SlotIdx * (CardW + CardGap), HandY); };
+	// Cards ride up and down exactly with the drawer; only their own sliding around is eased
+	for (FVector2D& Pos : CardPos) Pos.Y += HandY - LastHandY;
+	LastHandY = HandY;
 	while (CardPos.Num() < N) CardPos.Add(SlotPos(CardPos.Num()));
 	if (CardPos.Num() > N) CardPos.SetNum(N);
 

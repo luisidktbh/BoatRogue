@@ -95,6 +95,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> Drawer; // /Game/Icons/UI/CardDrawer
 	bool bDrawerLoaded = false;
 	bool bHandUp = false;
+	float LastHandY = 0.f; // where the hand was last frame
 	float HandRaise = 0.f; // 0 = tucked away, 1 = fully up
 	// The held card is drawn last, tilting and swinging with the mouse
 	void DrawHeldCard(ABRBoat* Boat, float S);
