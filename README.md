@@ -1,7 +1,5 @@
 # BoatRogue
 
-A low-poly boat roguelite made in Unreal Engine 5.5. Sail, shoot enemies and trash, and combine cards between rounds.
-
 ## What you need (Windows)
 
 1. **Unreal Engine 5.5**, installed from the Epic Games Launcher.
