@@ -12,7 +12,7 @@
 
 If you use GitHub Desktop, you can instead choose **File > Clone repository > URL** and paste this page's address. Then **Pull origin** gets you updates.
 
-## Open and play
+##
 
 1. Double-click **`BoatRogue.uproject`**.
 2. When asked to rebuild missing modules, click **Yes** and wait.
